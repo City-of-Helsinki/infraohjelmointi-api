@@ -186,6 +186,7 @@ class PersonalDataRetentionServiceTests(PersonalDataRetentionFixtureMixin, TestC
 
     def test_clear_removes_talpa_contact_and_anonymizes_its_author(self):
         project, links = self._make_full_project("Talpa", _years_ago(6))
+        Person.objects.filter(id=links["talpaAuthor"].id).update(deleted=True)
 
         clear_personal_data(project)
 
@@ -216,9 +217,22 @@ class PersonalDataRetentionServiceTests(PersonalDataRetentionFixtureMixin, TestC
         self.assertFalse(programme_history.exclude(personsInvolved="").exists())
         self.assertFalse(programme_history.exclude(inspector="").exists())
 
+    def test_clear_keeps_live_unreferenced_person_in_directory(self):
+        project, links = self._make_full_project("Live", _years_ago(6))
+
+        result = clear_personal_data(project)
+
+        other = Person.objects.get(id=links["other"].id)
+        self.assertEqual(other.firstName, "Olli")
+        self.assertFalse(other.deleted)
+        self.assertEqual(result["anonymizedPersons"], 0)
+        project.refresh_from_db()
+        self.assertEqual(project.otherPersons.count(), 0)
+
     def test_clear_anonymizes_persons_no_longer_referenced(self):
         project, links = self._make_full_project("Anon", _years_ago(6))
         other_id = links["other"].id
+        Person.objects.filter(id=other_id).update(deleted=True)
 
         clear_personal_data(project)
 

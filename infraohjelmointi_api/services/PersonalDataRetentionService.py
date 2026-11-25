@@ -134,7 +134,8 @@ def _collect_person_ids(project: Project) -> set:
 
 def clear_personal_data(project: Project) -> dict:
     """
-    Remove personal data from one project and anonymize persons nothing else uses.
+    Remove personal data from one project and anonymize persons that are
+    already deleted from the directory and that nothing else uses.
 
     The project's programmer link is removed, but the programmer list entry
     (ProjectProgrammer) and its linked Person are kept: that list is the shared
@@ -176,8 +177,12 @@ def clear_personal_data(project: Project) -> dict:
             excelFile=None,
         )
 
+        # Only persons already removed from the directory (deleted=True) are
+        # anonymized. A live person stays selectable in the person dropdowns;
+        # anonymizing would hide them and make ProjectWise sync or the next
+        # assignment create a duplicate.
         anonymized = 0
-        for person in Person._base_manager.filter(id__in=person_ids):
+        for person in Person._base_manager.filter(id__in=person_ids, deleted=True):
             if not _is_person_referenced(person):
                 Person._base_manager.filter(pk=person.pk).update(**ANONYMIZED_PERSON_VALUES)
                 anonymized += 1
