@@ -4,7 +4,9 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase, override_settings
 from helusers.models import ADGroup
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -46,6 +48,33 @@ def add_location_map(programme):
             "contentType": "image/png",
         },
     )
+
+
+class ProjectProgrammeLinkMigrationTestCase(TransactionTestCase):
+    def test_existing_link_receives_empty_description(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        before = [("infraohjelmointi_api", "0128_add_pikku_huopalahti_subdivisions")]
+        after = [("infraohjelmointi_api", "0129_projectprogrammelink_description")]
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+        executor.migrate(before)
+        old_apps = executor.loader.project_state(before).apps
+        content_type = old_apps.get_model("contenttypes", "ContentType").objects.get(
+            app_label="infraohjelmointi_api", model="projectprogrammebasicinfo"
+        )
+        old_link = old_apps.get_model("infraohjelmointi_api", "ProjectProgrammeLink").objects.create(
+            contentType_id=content_type.pk, objectId=uuid.uuid4(), value="https://example.com"
+        )
+        executor = MigrationExecutor(connection)
+        executor.migrate(after)
+        new_apps = executor.loader.project_state(after).apps
+        link = new_apps.get_model("infraohjelmointi_api", "ProjectProgrammeLink").objects.get(
+            pk=old_link.pk
+        )
+        self.assertEqual(link.value, old_link.value)
+        self.assertEqual(link.objectId, old_link.objectId)
+        self.assertEqual(link.contentType_id, old_link.contentType_id)
+        self.assertEqual(link.description, "")
 
 
 @patch.object(BaseViewSet, "authentication_classes", new=[])
@@ -137,7 +166,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         for route, relation_name, field in self.LINK_SECTIONS:
             with self.subTest(section=relation_name):
                 links = [f"https://example.com/{route}", "https://hel.fi"]
-                payload = {"links": links}
+                payload = {"links": [{"value": link} for link in links]}
                 if field:
                     payload[field] = "Section content"
                 response = self.client.post(
@@ -168,6 +197,29 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     [f"https://example.com/{route}", "https://hel.fi"],
                 )
 
+    def test_all_sections_save_descriptions_and_schemeless_links(self):
+        programme = self._create_project_programme()
+        for route, relation_name, _ in self.LINK_SECTIONS:
+            with self.subTest(section=relation_name):
+                url = f"/project-programmes/{programme.id}/sections/{route}/"
+                response = self.client.post(url, {"links": [
+                    {"value": "www.news.com", "description": "News"},
+                    {"value": "www.example.com"},
+                ]}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(
+                    [(link["value"], link["description"]) for link in response.data["links"]],
+                    [("www.news.com", "News"), ("www.example.com", "")],
+                )
+                response = self.client.patch(url, {"links": [
+                    {"value": "www.news.com", "description": "Updated news"},
+                ]}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["links"][0]["description"], "Updated news")
+        response = self.client.get(f"/project-programmes/{programme.id}/")
+        for _, relation_name, _ in self.LINK_SECTIONS:
+            self.assertEqual(response.data[relation_name]["links"][0]["description"], "Updated news")
+
     def test_all_sections_replace_links_without_affecting_other_sections(self):
         programme = self._create_project_programme()
         sections = {
@@ -180,7 +232,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                 section, old_link = sections[relation_name]
                 response = self.client.patch(
                     f"/project-programmes/{programme.id}/sections/{route}/",
-                    {"links": [f"https://example.com/{route}"]},
+                    {"links": [{"value": f"https://example.com/{route}"}]},
                     format="json",
                 )
 
@@ -231,7 +283,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     if method == "patch":
                         _, link = self._create_section_with_link(programme, relation_name)
                     response = getattr(self.client, method)(
-                        url, {"links": ["not-a-url"]}, format="json",
+                        url, {"links": [{"value": " ", "description": "Description"}]}, format="json",
                     )
 
                     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -241,6 +293,17 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                         self.assertFalse(model.objects.filter(project_programme=programme).exists())
                     else:
                         self.assertTrue(ProjectProgrammeLink.objects.filter(pk=link.pk).exists())
+
+    def test_all_sections_reject_non_object_links_and_missing_values(self):
+        programme = self._create_project_programme()
+        for route, relation_name, _ in self.LINK_SECTIONS:
+            _, link = self._create_section_with_link(programme, relation_name)
+            url = f"/project-programmes/{programme.id}/sections/{route}/"
+            for invalid_link in ("https://example.com", {"description": "Description"}):
+                with self.subTest(section=relation_name, link=invalid_link):
+                    response = self.client.patch(url, {"links": [invalid_link]}, format="json")
+                    self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                    self.assertTrue(ProjectProgrammeLink.objects.filter(pk=link.pk).exists())
 
     def test_all_sections_reject_link_changes_when_section_is_complete(self):
         programme = self._create_project_programme()
@@ -252,7 +315,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                 section.save()
                 response = self.client.patch(
                     f"/project-programmes/{programme.id}/sections/{route}/",
-                    {"links": ["https://new-link.fi"]},
+                    {"links": [{"value": "https://new-link.fi"}]},
                     format="json",
                 )
 
@@ -865,7 +928,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             f"/project-programmes/{programme.id}/sections/basic-info/",
             {
                 "summary": "A summary",
-                "links": ["https://example.com", "https://hel.fi"],
+                "links": [{"value": "https://example.com"}, {"value": "https://hel.fi"}],
             },
             format="json",
         )
@@ -895,7 +958,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         response = self.client.patch(
             f"/project-programmes/{programme.id}/sections/basic-info/",
             {
-                "links": ["https://new-link.fi"],
+                "links": [{"value": "https://new-link.fi"}],
             },
             format="json",
         )
@@ -911,7 +974,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             1,
         )
 
-    def test_patch_section_basic_info_rejects_invalid_link_url(self):
+    def test_patch_section_basic_info_rejects_description_without_link(self):
         programme = self._create_project_programme()
         ProjectProgrammeBasicInfo.objects.create(
             project_programme=programme,
@@ -922,7 +985,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         response = self.client.patch(
             f"/project-programmes/{programme.id}/sections/basic-info/",
             {
-                "links": ["not-a-url"],
+                "links": [{"value": "", "description": "Description"}],
             },
             format="json",
         )
@@ -1084,7 +1147,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             f"/project-programmes/{programme.id}/sections/design-criteria/",
             {
                 "guidingZoningRegulations": "Some text",
-                "links": ["https://example.com", "https://hel.fi"],
+                "links": [{"value": "https://example.com"}, {"value": "https://hel.fi"}],
             },
             format="json",
         )
@@ -1111,7 +1174,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         response = self.client.patch(
             f"/project-programmes/{programme.id}/sections/design-criteria/",
             {
-                "links": ["https://new-link.fi"],
+                "links": [{"value": "https://new-link.fi"}],
             },
             format="json",
         )
@@ -1127,7 +1190,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             1,
         )
 
-    def test_patch_section_design_criteria_rejects_invalid_link_url(self):
+    def test_patch_section_design_criteria_rejects_description_without_link(self):
         programme = self._create_project_programme(briefProjectProgramme=False)
         ProjectProgrammeDesignCriteria.objects.create(
             project_programme=programme,
@@ -1138,7 +1201,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         response = self.client.patch(
             f"/project-programmes/{programme.id}/sections/design-criteria/",
             {
-                "links": ["not-a-url"],
+                "links": [{"value": "", "description": "Description"}],
             },
             format="json",
         )
@@ -1448,11 +1511,40 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     ProjectProgrammeOtherAttachments
                 ).id,
                 "objectId": str(other_attachments.id),
-                "value": "not a url",
+                "value": " ",
+                "description": "Description",
             },
             format="json",
         )
 
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_individual_link_create_and_update_description(self):
+        programme = self._create_project_programme()
+        section = ProjectProgrammeOtherAttachments.objects.create(project_programme=programme)
+        response = self.client.post(
+            f"/project-programmes/{programme.id}/sections/links/",
+            {
+                "contentType": ContentType.objects.get_for_model(section).id,
+                "objectId": str(section.id),
+                "value": "www.news.com",
+                "description": "News",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["description"], "News")
+        response = self.client.patch(
+            f"/project-programmes/{programme.id}/sections/links/{response.data['id']}/",
+            {"description": "Updated"}, format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["value"], "www.news.com")
+        self.assertEqual(response.data["description"], "Updated")
+        response = self.client.patch(
+            f"/project-programmes/{programme.id}/sections/links/{response.data['id']}/",
+            {"value": " "}, format="json",
+        )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_link_on_locked_section_returns_409(self):
