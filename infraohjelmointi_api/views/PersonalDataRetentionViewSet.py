@@ -51,20 +51,22 @@ class PersonalDataRetentionViewSet(viewsets.ViewSet):
                 data={"message": "Invalid UUID"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        project = Project.objects.filter(pk=pk).first()
-        if project is None:
-            return Response(status=status.HTTP_404_NOT_FOUND)
-        if not is_past_retention(project):
-            return Response(
-                data={
-                    "message": "Project is not in warranty or completed phase, "
-                    "or not past its personal data retention period"
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # One transaction: if the audit entry cannot be written, nothing is removed
+        # One transaction: if the audit entry cannot be written, nothing is removed.
+        # The project row is locked and checked inside it, so a concurrent phase
+        # or date change cannot slip in between the check and the removal.
         with transaction.atomic():
+            project = Project.objects.select_for_update().filter(pk=pk).first()
+            if project is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            if not is_past_retention(project):
+                return Response(
+                    data={
+                        "message": "Project is not in warranty or completed phase, "
+                        "or not past its personal data retention period"
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             result = clear_personal_data(project)
             if any(result["removed"].values()) or result["anonymizedPersons"]:
                 self._audit(request, project, result)

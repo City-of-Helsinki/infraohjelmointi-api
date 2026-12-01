@@ -140,6 +140,43 @@ class PersonalDataRetentionServiceTests(PersonalDataRetentionFixtureMixin, TestC
 
         self.assertFalse(is_past_retention(project))
 
+    def test_leap_day_warranty_end_is_due_on_the_same_day_in_list_and_confirm(self):
+        project = self._make_project("Leap", date(2020, 2, 29))
+        planner = self._make_person("Lea", "Leap")
+        Project.objects.filter(pk=project.pk).update(personPlanning=planner)
+        project.refresh_from_db()
+
+        self.assertFalse(is_past_retention(project, date(2025, 2, 27)))
+        self.assertNotIn(project.id, [p.id for p, _ in overdue_projects(date(2025, 2, 27))])
+        self.assertTrue(is_past_retention(project, date(2025, 2, 28)))
+        self.assertIn(project.id, [p.id for p, _ in overdue_projects(date(2025, 2, 28))])
+
+    def test_project_with_personal_data_only_in_history_is_listed(self):
+        project = self._make_project("HistoryOnly", _years_ago(6))
+        planner = self._make_person("Hilda", "History")
+        handover = ConstructionHandover.objects.create(project=project, personPlanning=planner)
+        handover.name = "Edited handover"
+        handover.save()
+        basic_info = ProjectProgrammeBasicInfo.objects.create(
+            project_programme=ProjectProgramme.objects.create(project=project),
+            inspector="Hilda History",
+        )
+        basic_info.summary = "Edited summary"
+        basic_info.save()
+        # The current values are cleared later; only the history keeps them
+        ConstructionHandover.objects.filter(pk=handover.pk).update(personPlanning=None)
+        ProjectProgrammeBasicInfo.objects.filter(pk=basic_info.pk).update(inspector="")
+
+        summary = personal_data_summary(project)
+
+        self.assertEqual(summary["handovers"], 1)
+        self.assertEqual(summary["programmeNames"], 1)
+        self.assertIn(project.id, [p.id for p, _ in overdue_projects()])
+
+        clear_personal_data(project)
+
+        self.assertFalse(any(personal_data_summary(project).values()))
+
     def test_one_day_before_five_years_is_not_due(self):
         project, _ = self._make_full_project("Almost", _years_ago(5, extra_days=1))
 
@@ -216,6 +253,33 @@ class PersonalDataRetentionServiceTests(PersonalDataRetentionFixtureMixin, TestC
         self.assertFalse(handover_history.filter(constructionProjectManager__isnull=False).exists())
         self.assertFalse(programme_history.exclude(personsInvolved="").exists())
         self.assertFalse(programme_history.exclude(inspector="").exists())
+
+    def test_clear_keeps_deleted_person_referenced_in_other_projects_history(self):
+        project, links = self._make_full_project("HistRef", _years_ago(6))
+        other_id = links["other"].id
+        Person.objects.filter(id=other_id).update(deleted=True)
+        newer = self._make_project("NewerHistory", date.today())
+        handover = ConstructionHandover.objects.create(project=newer, personPlanning=links["other"])
+        handover.name = "Edited handover"
+        handover.save()
+        # Only the newer project's handover history still points at the person
+        ConstructionHandover.objects.filter(pk=handover.pk).update(personPlanning=None)
+
+        clear_personal_data(project)
+
+        self.assertEqual(Person.objects.get(id=other_id).firstName, "Olli")
+
+    def test_clear_deletes_a_stored_talpa_excel_after_commit(self):
+        project, links = self._make_full_project("TalpaFile", _years_ago(6))
+        TalpaProjectOpening.objects.filter(id=links["talpa"].id).update(excelFile="talpa_excel/old.xlsx")
+        storage = TalpaProjectOpening._meta.get_field("excelFile").storage
+
+        with patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                clear_personal_data(project)
+
+        delete.assert_called_once_with("talpa_excel/old.xlsx")
+        self.assertFalse(TalpaProjectOpening.objects.get(id=links["talpa"].id).excelFile)
 
     def test_clear_keeps_live_unreferenced_person_in_directory(self):
         project, links = self._make_full_project("Live", _years_ago(6))

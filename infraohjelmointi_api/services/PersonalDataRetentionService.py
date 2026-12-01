@@ -1,4 +1,5 @@
-from datetime import date
+import logging
+from datetime import date, timedelta
 
 from dateutil.relativedelta import relativedelta
 from django.db import transaction
@@ -13,6 +14,8 @@ from ..models import (
     Task,
 )
 from .CacheService import CacheService
+
+logger = logging.getLogger("infraohjelmointi_api")
 
 RETENTION_YEARS = 5
 
@@ -47,13 +50,30 @@ def _talpa_personal_data_filter() -> Q:
     return talpa_filter
 
 
+def _ids_with_data(current, history, data_filter) -> set:
+    """Ids of rows holding data now or in any of their history versions."""
+    ids = set(current.filter(data_filter).values_list("id", flat=True))
+    ids.update(history.filter(data_filter).values_list("id", flat=True))
+    return ids
+
+
 def personal_data_summary(project: Project) -> dict:
-    """Counts of personal data still attached to a project, keyed by category."""
+    """
+    Counts of personal data still attached to a project, keyed by category.
+
+    Handovers and programme basic info count when either the current row or
+    one of its history versions holds data, since removal scrubs both.
+    """
     handovers = ConstructionHandover.objects.filter(project=project)
+    handover_history = ConstructionHandover.history.model.objects.filter(id__in=handovers.values("id"))
     handover_person_filter = Q()
     for field in HANDOVER_PERSON_FIELDS:
         handover_person_filter |= Q(**{f"{field}__isnull": False})
 
+    basic_infos = ProjectProgrammeBasicInfo.objects.filter(project_programme__project=project)
+    basic_info_history = ProjectProgrammeBasicInfo.history.model.objects.filter(
+        project_programme__project=project
+    )
     programme_name_filter = Q()
     for field in PROGRAMME_NAME_FIELDS:
         programme_name_filter |= Q(**{f"{field}__gt": ""})
@@ -67,11 +87,11 @@ def personal_data_summary(project: Project) -> dict:
         ),
         # The project's link to a programmer; the programmer list entry itself is kept
         "programmers": int(project.personProgramming_id is not None),
-        "handovers": handovers.filter(handover_person_filter).count(),
+        "handovers": len(_ids_with_data(handovers, handover_history, handover_person_filter)),
         "taskPersons": Task.objects.filter(projectId=project, person__isnull=False).count(),
-        "programmeNames": ProjectProgrammeBasicInfo.objects.filter(
-            project_programme__project=project
-        ).filter(programme_name_filter).count(),
+        "programmeNames": len(
+            _ids_with_data(basic_infos, basic_info_history, programme_name_filter)
+        ),
         "talpaContacts": TalpaProjectOpening.objects.filter(project=project)
         .filter(_talpa_personal_data_filter())
         .count(),
@@ -81,18 +101,23 @@ def personal_data_summary(project: Project) -> dict:
 def overdue_projects(today: date | None = None) -> list[tuple[Project, dict]]:
     """Projects whose retention period has passed and that still hold personal data."""
     today = today or date.today()
-    cutoff = today - relativedelta(years=RETENTION_YEARS)
+    # One day of slack for a 29 February warranty end; is_past_retention below
+    # then applies the same rule as the confirm endpoint.
+    cutoff = today - relativedelta(years=RETENTION_YEARS) + timedelta(days=1)
     candidates = (
         Project.objects.filter(
             estWarrantyPhaseEnd__isnull=False,
             estWarrantyPhaseEnd__lte=cutoff,
             phase__value__in=RETENTION_PHASES,
         )
+        .select_related("phase")
         .order_by("estWarrantyPhaseEnd", "name")
     )
 
     overdue = []
     for project in candidates:
+        if not is_past_retention(project, today):
+            continue
         summary = personal_data_summary(project)
         if any(summary.values()):
             overdue.append((project, summary))
@@ -108,7 +133,13 @@ def is_past_retention(project: Project, today: date | None = None) -> bool:
 
 
 def _is_person_referenced(person: Person) -> bool:
-    for relation in Person._meta.related_objects:
+    # include_hidden: history models (e.g. another project's handover history)
+    # reference Person through hidden reverse relations
+    relations = [
+        field for field in Person._meta.get_fields(include_hidden=True)
+        if field.auto_created and not field.concrete
+    ]
+    for relation in relations:
         if relation.related_model._base_manager.filter(**{relation.field.name: person}).exists():
             return True
     return False
@@ -130,6 +161,15 @@ def _collect_person_ids(project: Project) -> set:
         person_ids.update(talpa_openings.values_list(f"{field}_id", flat=True))
     person_ids.discard(None)
     return person_ids
+
+
+def _delete_stored_files(names: list[str]) -> None:
+    storage = TalpaProjectOpening._meta.get_field("excelFile").storage
+    for name in names:
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.exception("Personal data retention: could not delete stored Talpa file %s", name)
 
 
 def clear_personal_data(project: Project) -> dict:
@@ -170,9 +210,15 @@ def clear_personal_data(project: Project) -> dict:
             project_programme__project=project
         ).update(**programme_clear)
 
-        # The Talpa Excel is generated on request and never stored by the app,
-        # so clearing the field leaves no file behind.
-        TalpaProjectOpening.objects.filter(project=project).update(
+        # The app generates the Talpa Excel on request and does not store it,
+        # but delete any stored file anyway: a bulk update leaves files behind.
+        talpa_openings = TalpaProjectOpening.objects.filter(project=project)
+        stored_files = [
+            name for name in talpa_openings.values_list("excelFile", flat=True) if name
+        ]
+        if stored_files:
+            transaction.on_commit(lambda: _delete_stored_files(stored_files))
+        talpa_openings.update(
             **dict.fromkeys(TALPA_CONTACT_FIELDS + TALPA_PERSON_FIELDS, None),
             excelFile=None,
         )
