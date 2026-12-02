@@ -18,6 +18,19 @@ class RefreshPwFolderLinksTestCase(TestCase):
     def setUp(self):
         self.project = Project.objects.create(name="Project", description="-", hkrId=123)
 
+    def test_rejects_nonpositive_refresh_limits(self):
+        for option in ("limit", "time_budget", "max_consecutive_failures"):
+            with self.subTest(option=option):
+                with self.assertRaisesMessage(CommandError, "Refresh limits must be positive"):
+                    call_command("refresh_pw_folder_links", **{option: 0})
+
+    @patch("infraohjelmointi_api.management.commands.refresh_pw_folder_links.connection")
+    def test_rejects_non_postgresql_database(self, mock_connection):
+        mock_connection.vendor = "sqlite"
+        with self.assertRaisesMessage(CommandError, "ProjectWise folder refresh requires PostgreSQL"):
+            call_command("refresh_pw_folder_links")
+        mock_connection.cursor.assert_not_called()
+
     @patch("infraohjelmointi_api.services.ProjectWiseService.ProjectWiseService.get_project_from_pw")
     def test_refresh_looks_up_each_hkr_once(self, mock_get):
         Project.objects.create(name="Other project", description="-", hkrId=123)

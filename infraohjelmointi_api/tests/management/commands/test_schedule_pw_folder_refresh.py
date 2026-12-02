@@ -53,6 +53,27 @@ class SchedulePwFolderRefreshTestCase(SimpleTestCase):
         mock_connections.__getitem__.return_value.close.assert_called_once()
 
     @patch.dict("os.environ", {"PW_USERNAME": "user", "PW_PASSWORD": "password"})
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.call_command")
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.connections")
+    def test_failed_batches_use_failure_backoff(self, mock_connections, mock_call_command):
+        for complete, retry_only in ((False, False), (False, True), (True, True)):
+            with self.subTest(complete=complete, retry_only=retry_only):
+                mock_call_command.side_effect = RefreshFailed(complete=complete)
+                with self.assertLogs("infraohjelmointi_api", level="WARNING"):
+                    delay = Command().run_refresh(retry_only=retry_only)
+                self.assertEqual(delay, FAILED_REFRESH_RETRY_SECONDS)
+                mock_call_command.assert_called_with("refresh_pw_folder_links", retry_only=retry_only)
+        self.assertEqual(mock_connections.__getitem__.return_value.close.call_count, 3)
+
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.connections")
+    def test_rejects_non_postgresql_database(self, mock_connections):
+        connection = MagicMock(vendor="sqlite")
+        mock_connections.__getitem__.return_value.copy.return_value = connection
+        with self.assertRaisesMessage(CommandError, "ProjectWise folder scheduling requires PostgreSQL"):
+            Command().handle()
+        connection.cursor.assert_not_called()
+
+    @patch.dict("os.environ", {"PW_USERNAME": "user", "PW_PASSWORD": "password"})
     @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.time.monotonic")
     @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.time.sleep")
     @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.call_command")
@@ -95,6 +116,39 @@ class SchedulePwFolderRefreshTestCase(SimpleTestCase):
         mock_call_command.assert_not_called()
         mock_sleep.assert_called_once_with(LOCK_RETRY_SECONDS)
         connection.close.assert_called()
+
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.time.monotonic", return_value=0)
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.time.sleep")
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.call_command")
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.connections")
+    @patch.dict("os.environ", {"PW_USERNAME": "user", "PW_PASSWORD": "password"})
+    def test_waiting_replica_acquires_lock_after_leader_leaves(self, mock_connections, mock_call_command, mock_sleep, mock_clock):
+        connection = MagicMock(vendor="postgresql")
+        mock_connections.__getitem__.return_value.copy.return_value = connection
+        connection.cursor.return_value.__enter__.return_value.fetchone.side_effect = [[False], [True]]
+        mock_sleep.side_effect = [None, KeyboardInterrupt]
+
+        with self.assertRaises(KeyboardInterrupt):
+            Command().handle()
+
+        self.assertEqual(mock_sleep.call_args_list[0].args, (LOCK_RETRY_SECONDS,))
+        mock_call_command.assert_called_once_with("refresh_pw_folder_links", retry_only=False)
+        connection.close.assert_called()
+
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.time.sleep", side_effect=KeyboardInterrupt)
+    @patch("infraohjelmointi_api.management.commands.schedule_pw_folder_refresh.connections")
+    def test_lock_connection_failure_is_logged_and_retried(self, mock_connections, mock_sleep):
+        connection = MagicMock(vendor="postgresql")
+        mock_connections.__getitem__.return_value.copy.return_value = connection
+        connection.cursor.side_effect = RuntimeError("database unavailable")
+
+        with self.assertLogs("infraohjelmointi_api", level="ERROR") as captured:
+            with self.assertRaises(KeyboardInterrupt):
+                Command().handle()
+
+        self.assertIn("ProjectWise folder scheduler failed", captured.output[0])
+        mock_sleep.assert_called_once_with(LOCK_RETRY_SECONDS)
+        self.assertGreaterEqual(connection.close.call_count, 1)
 
 
 class SchedulePwFolderRefreshDatabaseTestCase(TransactionTestCase):
