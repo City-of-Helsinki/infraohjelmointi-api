@@ -331,3 +331,12 @@ class Project(models.Model):
 class ProjectWiseFolder(models.Model):
     hkrId = models.PositiveBigIntegerField(primary_key=True)
     instanceId = models.CharField(max_length=256)
+
+
+class ProjectWiseFolderRefreshState(models.Model):
+    lastHkrId = models.PositiveBigIntegerField(null=True, blank=True)
+
+
+class ProjectWiseFolderRefreshRetry(models.Model):
+    hkrId = models.PositiveBigIntegerField(primary_key=True)
+    retryAfter = models.DateTimeField(db_index=True)

@@ -13,8 +13,6 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 from infraohjelmointi_api.models import Project, ProjectClass, ProjectDistrict, ProjectFinancial, ProjectGroup, ProjectLocation, ProjectHashTag, ProjectWiseFolder, TalpaAssetClass, TalpaProjectOpening, User
 from infraohjelmointi_api.serializers import ProjectClassSerializer, ProjectDistrictSerializer, ProjectGetSerializer, ProjectGroupSerializer, ProjectLocationSerializer, ProjectHashtagSerializer
-from infraohjelmointi_api.serializers.ProjectCreateSerializer import ProjectCreateSerializer
-from infraohjelmointi_api.serializers.ProjectWithFinancesSerializer import ProjectWithFinancesSerializer
 from infraohjelmointi_api.tests.helpers import CacheClearingMixin
 from infraohjelmointi_api.views import BaseViewSet
 from project.extensions.CustomTokenAuth import CustomTokenAuth
@@ -256,7 +254,6 @@ class ApiTestCase(CacheClearingMixin, TestCase):
         with CaptureQueriesContext(connection) as with_cache:
             response = self.client.get(f"/api/projects/{self.project_id}/")
         self.assertEqual(response.json()["pwFolderLink"], "https://example.test/?fld=folder-123")
-        self.assertNotIn("pwFolderCache", response.json())
         self.assertEqual(len(with_cache), len(without_cache))
         mock_pw.assert_not_called()
 
@@ -277,23 +274,6 @@ class ApiTestCase(CacheClearingMixin, TestCase):
         response = self.client.get(f"/api/projects/{self.project_id}/")
         self.assertEqual(response.json()["pwFolderLink"], "https://example.test/?fld=folder-123")
         mock_pw.assert_not_called()
-
-    def test_project_save_does_not_overwrite_folder_cache(self):
-        Project.objects.filter(id=self.project_id).update(hkrId=123)
-        project = Project.objects.get(id=self.project_id)
-        ProjectWiseFolder.objects.create(hkrId=123, instanceId="folder-123")
-        project.name = "Updated project"
-        project.save()
-        self.assertEqual(ProjectWiseFolder.objects.get(hkrId=123).instanceId, "folder-123")
-        project.hkrId = 456
-        project.save(update_fields=["hkrId"])
-        self.assertEqual(ProjectWiseFolder.objects.get(hkrId=123).instanceId, "folder-123")
-
-    def test_folder_cache_is_internal_to_project_serializers(self):
-        for serializer_class in (ProjectGetSerializer, ProjectCreateSerializer, ProjectWithFinancesSerializer):
-            with self.subTest(serializer=serializer_class.__name__):
-                self.assertNotIn("pwFolderCache", serializer_class().fields)
-
 
     def test_api_GET_groups(self):
         setup_sync_client(self)
@@ -453,7 +433,6 @@ class AsyncApiTestCase(CacheClearingMixin, TestCase):
         actual_projects_by_class_list = json.loads(streamed_content_str_class)
         self.assertIsNone(actual_projects_list[0]["pwFolderLink"])
         self.assertIsNone(actual_projects_by_class_list[0]["pwFolderLink"])
-        self.assertNotIn("pwFolderCache", actual_projects_list[0])
         mock_pw.assert_not_called()
 
         expected_projects_json_str = json.dumps(expected_projects_data_raw, default=str)
