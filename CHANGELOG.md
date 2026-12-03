@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.0](https://github.com/City-of-Helsinki/infraohjelmointi-api/compare/infraohjelmointi-api-v1.13.0...infraohjelmointi-api-v1.14.0) (2026-12-03)
+
+
+### Features
+
+* Added holding time to project info for external api ([#560](https://github.com/City-of-Helsinki/infraohjelmointi-api/issues/560)) ([6997692](https://github.com/City-of-Helsinki/infraohjelmointi-api/commit/6997692ea931461903d821825036b66cc19cb2df))
+* Added path to project response instead of forming in ui ([#559](https://github.com/City-of-Helsinki/infraohjelmointi-api/issues/559)) ([1922357](https://github.com/City-of-Helsinki/infraohjelmointi-api/commit/1922357d3ec7a82f07ed9df23aba4164460240c3))
+
 ## [1.13.0](https://github.com/City-of-Helsinki/infraohjelmointi-api/compare/infraohjelmointi-api-v1.12.2...infraohjelmointi-api-v1.13.0) (2026-11-16)
 
 
