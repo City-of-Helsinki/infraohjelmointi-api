@@ -1447,6 +1447,47 @@ class ProjectTestCase(CacheClearingMixin, TestCase):
             msg="visibilityEnd format in POST request != format in response",
         )
 
+    def test_search_results_alphabetical_order(self):
+        expected_names = [
+            "Apple",
+            "  Avenue",
+            "banana",
+            "Katu 2",
+            "Katu 10",
+            "Zeta",
+            "Åke",
+            "Äes",
+            "Öljy",
+        ]
+        projects = [
+            Project.objects.create(
+                name=name,
+                description="Alphabetical order test",
+                projectClass=self.projectClass,
+                phase=self.projectPhase,
+            )
+            for name in reversed(expected_names)
+        ]
+        params = {"project": [str(p.id) for p in projects], "limit": "30"}
+
+        response = self.client.get(
+            "/projects/search-results/", {**params, "order": "alphabetical"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["name"].strip() for item in response.json()["results"]],
+            [name.strip() for name in expected_names],
+        )
+
+        response = self.client.get(
+            "/projects/search-results/", {**params, "order": "alphabetical_desc"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["name"].strip() for item in response.json()["results"]],
+            [name.strip() for name in reversed(expected_names)],
+        )
+
     def test_search_results_without_hkr_id(self):
         missing_project = Project.objects.create(
             name="Project without PW identifier",
