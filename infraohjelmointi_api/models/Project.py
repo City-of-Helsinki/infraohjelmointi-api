@@ -1,5 +1,5 @@
 import uuid
-from django.db import models
+from django.db import models, router, transaction
 
 
 from .ProjectLocation import ProjectLocation
@@ -59,6 +59,7 @@ class Project(models.Model):
     )
     effectHousing = models.BooleanField(default=False)
     hkrId = models.PositiveBigIntegerField(blank=True, null=True)
+    pwInstanceId = models.CharField(max_length=256, blank=True, null=True)
     entityName = models.CharField(max_length=256, blank=True, null=True)
     sapProject = models.CharField(max_length=100, blank=True, null=True)
     sapNetwork = models.JSONField(blank=True, null=True)
@@ -278,6 +279,38 @@ class Project(models.Model):
     @override
     def save(self, *args, **kwargs):
         self.full_clean()
+        using = kwargs.get("using") or (args[2] if len(args) > 2 else None)
+        using = using or router.db_for_write(type(self), instance=self)
+        update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
+        if update_fields is not None:
+            update_fields = frozenset(update_fields)
+            if len(args) > 3:
+                args = (*args[:3], update_fields, *args[4:])
+            else:
+                kwargs["update_fields"] = update_fields
+        if update_fields is None or "hkrId" in update_fields:
+            if update_fields is not None:
+                update_fields = update_fields | {"pwInstanceId"}
+                if len(args) > 3:
+                    args = (*args[:3], update_fields, *args[4:])
+                else:
+                    kwargs["update_fields"] = update_fields
+            if not self._state.adding:
+                previous_id = self.pwInstanceId
+                self.pwInstanceId = models.Case(
+                    models.When(hkrId=self.hkrId, then=models.F("pwInstanceId")),
+                    default=models.Value(None),
+                    output_field=models.CharField(max_length=256),
+                )
+                try:
+                    with transaction.atomic(using=using):
+                        super(Project, self).save(*args, **kwargs)
+                        self.refresh_from_db(using=using, fields=["pwInstanceId"])
+                except Exception:
+                    self.pwInstanceId = previous_id
+                    raise
+                return
+            self.pwInstanceId = None
         super(Project, self).save(*args, **kwargs)
 
     @override

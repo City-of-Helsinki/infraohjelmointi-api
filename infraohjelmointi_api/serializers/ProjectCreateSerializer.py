@@ -222,6 +222,7 @@ class ProjectCreateSerializer(ProjectWithFinancesSerializer):
 
     class Meta(BaseMeta):
         model = Project
+        exclude = BaseMeta.exclude + ["pwInstanceId"]
         list_serializer_class = UpdateListSerializer
         validators = [
             EstPlanningStartValidator(),

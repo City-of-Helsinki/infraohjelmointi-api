@@ -12,6 +12,7 @@ from infraohjelmointi_api.models import (
 from infraohjelmointi_api.serializers import (
     ProjectGetSerializer, ProjectFinancialSerializer
 )
+from infraohjelmointi_api.serializers.serializer_utils import env
 import uuid
 from django.http import StreamingHttpResponse
 from .utils import generate_response, generate_streaming_response, send_logger_api_generate_data_start
@@ -33,6 +34,12 @@ class_parameter = openapi.Parameter(
 
 class ApiProjectGetSerializer(ProjectGetSerializer):
     holdingTime = serializers.SerializerMethodField()
+
+    def get_pw_folder_link(self, project: Project):
+        view = self.context.get("view")
+        if getattr(view, "action", None) != "retrieve" or not project.pwInstanceId:
+            return None
+        return env("PW_PROJECT_FOLDER_LINK").format(project.pwInstanceId)
 
     def get_holdingTime(self, project: Project):
         talpa_opening = getattr(project, "talpaProjectOpening", None)
