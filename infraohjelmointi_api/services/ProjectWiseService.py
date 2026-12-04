@@ -23,6 +23,7 @@ from .ProjectAreaService import ProjectAreaService
 from .ProjectTypeService import ProjectTypeService
 from .ResponsibleZoneService import ResponsibleZoneService
 from .ProjectPhaseDetailService import ProjectPhaseDetailService
+from .pw_folder_cache import cache_pw_folder_id
 
 from .utils import (
     ProjectWiseDataMapper,
@@ -142,19 +143,28 @@ class ProjectWiseService:
         )
         if not project.hkrId:
             return
+        project_id, hkr_id, previous_id = project.pk, int(project.hkrId), project.pwInstanceId
         try:
             start_time = time.perf_counter()
             # fetch project data from PW
-            pw_project = self.get_project_from_pw(project.hkrId)
+            pw_project = self.get_project_from_pw(hkr_id)
 
-            # handle the reponse
-            self.__proceed_with_pw_project(pw_project=pw_project, project=project)
+            project = Project.objects.filter(pk=project_id, hkrId=hkr_id).first()
+            if project is None:
+                return
+            try:
+                self.__proceed_with_pw_project(pw_project=pw_project, project=project)
+            finally:
+                cache_pw_folder_id(project_id, hkr_id, previous_id, pw_project)
 
             handling_time = time.perf_counter() - start_time
             logger.info(
                 f"Project {project.id} with successully synchronized from PW in {handling_time}s"
             )
-        except (PWProjectNotFoundError, PWProjectResponseError) as e:
+        except PWProjectNotFoundError as e:
+            cache_pw_folder_id(project_id, hkr_id, previous_id, None)
+            logger.error(e)
+        except PWProjectResponseError as e:
             logger.error(e)
         except Exception as e:
             logger.error(
@@ -252,9 +262,11 @@ class ProjectWiseService:
         """
         if project.hkrId is None or str(project.hkrId).strip() == "":
             return
+        project_id, hkr_id, previous_id = project.pk, project.hkrId, project.pwInstanceId
         try:
             # Get current PW data to apply overwrite rules
-            current_pw_data = self.get_project_from_pw(project.hkrId)
+            current_pw_data = self.get_project_from_pw(hkr_id)
+            cache_pw_folder_id(project_id, hkr_id, previous_id, current_pw_data)
             current_pw_properties = current_pw_data.get("relationshipInstances", [{}])[0].get("relatedInstance", {}).get("properties", {})
 
             # Apply overwrite rules to filter data before sending to PW
@@ -383,10 +395,13 @@ class ProjectWiseService:
                     )
             else:
                 logger.info(f"No PW data generated for project '{project.name}' (HKR ID: {project.hkrId})")
+        except PWProjectNotFoundError as e:
+            cache_pw_folder_id(project_id, hkr_id, previous_id, None)
+            PWLogger.log_sync_error(project.name, project.hkrId, e, data)
+            raise
         except (
             ProjectWiseDataFieldNotFound,
             PWProjectResponseError,
-            PWProjectNotFoundError,
         ) as e:
             # Enhanced error logging (matching mass update quality)
             PWLogger.log_sync_error(project.name, project.hkrId, e, data)
@@ -695,14 +710,20 @@ class ProjectWiseService:
                 f"PW responded with status code '{response.status_code}' and reason '{response.reason}' for given id '{id}'"
             )
 
-        # Check if the project exists on PW
-        json_response = response.json()["instances"]
-        if len(json_response) == 0:
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise PWProjectResponseError(f"Invalid PW response for given id '{id}'") from exc
+        instances = payload.get("instances") if isinstance(payload, dict) else None
+        if not isinstance(instances, list):
+            raise PWProjectResponseError(f"Invalid PW response for given id '{id}'")
+        if not instances:
             raise PWProjectNotFoundError(
                 "No project found from PW with given id '{}'".format(id)
             )
-
-        return json_response[0]
+        if not isinstance(instances[0], dict):
+            raise PWProjectResponseError(f"Invalid PW response for given id '{id}'")
+        return instances[0]
 
     @staticmethod
     def is_sync_enabled() -> bool:

@@ -2,6 +2,7 @@ import datetime
 import json
 from unittest.mock import patch
 import uuid
+from types import SimpleNamespace
 from asgiref.sync import async_to_sync, sync_to_async
 from django.db import connection
 from django.test import TestCase, AsyncClient
@@ -14,6 +15,7 @@ from infraohjelmointi_api.models import Project, ProjectClass, ProjectDistrict, 
 from infraohjelmointi_api.serializers import ProjectClassSerializer, ProjectDistrictSerializer, ProjectGetSerializer, ProjectGroupSerializer, ProjectLocationSerializer, ProjectHashtagSerializer
 from infraohjelmointi_api.tests.helpers import CacheClearingMixin
 from infraohjelmointi_api.views import BaseViewSet
+from infraohjelmointi_api.views.api.ApiProjectsViewSet import ApiProjectGetSerializer
 from project.extensions.CustomTokenAuth import CustomTokenAuth
 
 
@@ -157,6 +159,37 @@ class ApiTestCase(CacheClearingMixin, TestCase):
 
         self.assertEqual(response_project.status_code, 200)
         self.assertIsNone(response_project.json()["holdingTime"])
+
+    @patch("infraohjelmointi_api.services.ProjectWiseService.ProjectWiseService.get_project_from_pw")
+    def test_api_pw_link_only_on_detail(self, mock_pw_lookup):
+        setup_sync_client(self)
+        Project.objects.filter(pk=self.project_id).update(hkrId=123, pwInstanceId="folder-id")
+
+        async def consume_stream(stream):
+            return b"".join([chunk async for chunk in stream])
+
+        with patch.dict("os.environ", {"PW_PROJECT_FOLDER_LINK": "https://example.test/{}"}):
+            detail = self.client.get(f"/api/projects/{self.project_id}/")
+            self.assertEqual(detail.json()["pwFolderLink"], "https://example.test/folder-id")
+            self.assertNotIn("pwInstanceId", detail.json())
+            for path in ("/api/projects/", f"/api/projects/?class={self.class_id}"):
+                response = self.client.get(path)
+                projects = json.loads(async_to_sync(consume_stream)(response.streaming_content))
+                self.assertEqual(len(projects), 1)
+                self.assertIsNone(projects[0]["pwFolderLink"])
+                self.assertNotIn("pwInstanceId", projects[0])
+
+            Project.objects.filter(pk=self.project_id).update(pwInstanceId=None)
+            self.assertIsNone(self.client.get(f"/api/projects/{self.project_id}/").json()["pwFolderLink"])
+        mock_pw_lookup.assert_not_called()
+
+    def test_api_pw_link_calculation_does_not_query_database(self):
+        self.project.pwInstanceId = "folder"
+        serializer = ApiProjectGetSerializer(context={"view": SimpleNamespace(action="retrieve")})
+        with patch.dict("os.environ", {"PW_PROJECT_FOLDER_LINK": "https://example.test/{}"}), \
+             CaptureQueriesContext(connection) as queries:
+            self.assertEqual(serializer.get_pw_folder_link(self.project), "https://example.test/folder")
+        self.assertEqual(len(queries), 0)
 
     def test_api_GET_project_holding_time_is_null_when_zero(self):
         setup_sync_client(self)

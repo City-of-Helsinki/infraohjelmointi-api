@@ -329,12 +329,12 @@ and are never shipped — this is expected and harmless.
 The Elastic Cloud target is enabled by these variables (added to the Azure
 DevOps pipeline by Platta's automation):
 
-| Variable | Notes |
-|----------|-------|
-| `AUDIT_LOG_ENV` | environment name, e.g. `production` |
-| `AUDIT_LOG_ES_URL` | Elastic Cloud endpoint |
-| `AUDIT_LOG_ES_INDEX` | per-app, per-env index |
-| `AUDIT_LOG_ES_USERNAME` | logger user |
+| Variable                | Notes                                          |
+| ----------------------- | ---------------------------------------------- |
+| `AUDIT_LOG_ENV`         | environment name, e.g. `production`            |
+| `AUDIT_LOG_ES_URL`      | Elastic Cloud endpoint                         |
+| `AUDIT_LOG_ES_INDEX`    | per-app, per-env index                         |
+| `AUDIT_LOG_ES_USERNAME` | logger user                                    |
 | `AUDIT_LOG_ES_PASSWORD` | from Azure Key Vault (`AUDIT-LOG-ES-PASSWORD`) |
 
 The `X-Request-Id` request header is captured into each entry for traceability.
@@ -368,6 +368,18 @@ More documentation on [Confluence](https://helsinkisolutionoffice.atlassian.net/
 ### ProjectWise
 
 ProjectWise integration provides document management and project folder synchronization capabilities. The integration works in two directions:
+
+After deploying the project folder link cache, run the following command once with
+ProjectWise credentials configured:
+
+```bash
+python manage.py refresh_pw_folder_links
+```
+
+External project detail links are null until the cache is populated by this command
+or an existing ProjectWise lookup. Run the command during a quiet period and rerun it
+if projects change while it is running or it reports failures or conflicts. It is not
+a continuous synchronization job.
 
 1. **From ProjectWise to Infra Tool**:
    - Sync all projects in the database from ProjectWise:

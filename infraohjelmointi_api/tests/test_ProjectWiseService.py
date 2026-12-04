@@ -224,6 +224,7 @@ class ProjectWiseServiceTestCase(TestCase):
     @patch('infraohjelmointi_api.services.ProjectWiseService.requests.Session.post')
     def test_sync_project_to_pw_new_usage(self, mock_post, mock_get_pw):
         """Test the new usage of sync_project_to_pw with data and project"""
+        self.mock_pw_response["instanceId"] = "folder-instance-id"
         mock_get_pw.return_value = self.mock_pw_response
         mock_post.return_value.status_code = 200
         mock_post.return_value.json.return_value = {"changedInstance": {"change": "Modified"}}
@@ -246,6 +247,8 @@ class ProjectWiseServiceTestCase(TestCase):
         sent_data = call_args[1]['json']
         self.assertEqual(sent_data['instance']['instanceId'], 'test-instance-id')
         self.assertIn('properties', sent_data['instance'])
+        self.programmed_project_with_hkr.refresh_from_db()
+        self.assertEqual(self.programmed_project_with_hkr.pwInstanceId, "folder-instance-id")
 
     def test_sync_project_to_pw_no_hkr_id(self):
         """Test that projects without HKR ID are skipped"""

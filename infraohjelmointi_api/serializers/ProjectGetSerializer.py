@@ -122,6 +122,7 @@ class ProjectGetSerializer(DynamicFieldsModelSerializer, ProjectWithFinancesSeri
 
     class Meta(BaseMeta):
         model = Project
+        exclude = BaseMeta.exclude + ["pwInstanceId"]
 
     def get_spent_budget(self, project: Project):
         # this data should come from SAP, but since we don't have the connection yet
