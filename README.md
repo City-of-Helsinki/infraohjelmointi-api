@@ -234,6 +234,44 @@ Delete API token:
 python manage.py generatetoken --name ExistingAPITokenName --deletetoken
 ```
 
+### Project programme summary status
+
+Internal project GET responses and the external `GET /api/projects/`,
+`GET /api/projects/?class={id}`, and `GET /api/projects/{id}/` responses include
+two read-only fields:
+
+```json
+{
+  "projectProgrammeStatus": "IN_PROGRESS",
+  "projectProgrammeStatusLabel": "käynnissä"
+}
+```
+
+| Programme state                           | projectProgrammeStatus | projectProgrammeStatusLabel |
+| ----------------------------------------- | ---------------------- | --------------------------- |
+| No programme, or a brief draft            | `NOT_STARTED`          | ei aloitettu                |
+| Complete (extensive) programme in `DRAFT` | `IN_PROGRESS`          | käynnissä                   |
+| Either programme type marked `COMPLETE`   | `READY`                | valmis                      |
+
+Reporting integrations should use the stable status code for logic and the label
+for display. The field describes the current state, not completion history.
+Reopening a ready extensive programme changes it to `IN_PROGRESS`; reopening a
+ready brief programme changes it to `NOT_STARTED`. Switching an empty extensive
+draft back to brief or deleting the programme also changes it to `NOT_STARTED`.
+A legacy null `briefProjectProgramme` value is treated as brief. Completing an
+individual section does not mark the project programme ready.
+
+Migration `0129_project_projectprogrammestatus` adds the stored project field and
+backfills existing projects. Normal programme model saves synchronize the summary
+in the same transaction, including admin and script saves. Deletion signals also
+cover queryset deletions. Project forms and API clients cannot set this field.
+
+Bulk programme writes (`QuerySet.update`, `bulk_create`, and `bulk_update`) bypass
+model save hooks. Scripts changing programme status or type must use model saves,
+or explicitly call `ProjectProgramme.sync_project_status(project_id, using)` in
+the same transaction while holding the affected project row locks. Do not write
+the derived project field directly.
+
 ## Managing project packages
 
 - We use `pip` to manage python packages we need
@@ -329,12 +367,12 @@ and are never shipped — this is expected and harmless.
 The Elastic Cloud target is enabled by these variables (added to the Azure
 DevOps pipeline by Platta's automation):
 
-| Variable | Notes |
-|----------|-------|
-| `AUDIT_LOG_ENV` | environment name, e.g. `production` |
-| `AUDIT_LOG_ES_URL` | Elastic Cloud endpoint |
-| `AUDIT_LOG_ES_INDEX` | per-app, per-env index |
-| `AUDIT_LOG_ES_USERNAME` | logger user |
+| Variable                | Notes                                          |
+| ----------------------- | ---------------------------------------------- |
+| `AUDIT_LOG_ENV`         | environment name, e.g. `production`            |
+| `AUDIT_LOG_ES_URL`      | Elastic Cloud endpoint                         |
+| `AUDIT_LOG_ES_INDEX`    | per-app, per-env index                         |
+| `AUDIT_LOG_ES_USERNAME` | logger user                                    |
 | `AUDIT_LOG_ES_PASSWORD` | from Azure Key Vault (`AUDIT-LOG-ES-PASSWORD`) |
 
 The `X-Request-Id` request header is captured into each entry for traceability.

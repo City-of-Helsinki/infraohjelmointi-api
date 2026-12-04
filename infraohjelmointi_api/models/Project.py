@@ -1,5 +1,5 @@
 import uuid
-from django.db import models
+from django.db import models, router, transaction
 
 
 from .ProjectLocation import ProjectLocation
@@ -31,6 +31,11 @@ from overrides import override
 
 
 class Project(models.Model):
+    class ProgrammeStatus(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "ei aloitettu"
+        IN_PROGRESS = "IN_PROGRESS", "k\u00e4ynniss\u00e4"
+        READY = "READY", "valmis"
+
     def get_default_projectPriority():
         try:
             return ProjectPriority.objects.get(value__iexact="medium")
@@ -113,6 +118,12 @@ class Project(models.Model):
         Person, related_name="favourite", blank=True
     )
     programmed = models.BooleanField(default=False)
+    projectProgrammeStatus = models.CharField(
+        max_length=20,
+        choices=ProgrammeStatus.choices,
+        default=ProgrammeStatus.NOT_STARTED,
+        editable=False,
+    )
     phaseDetail = models.ForeignKey(
         ProjectPhaseDetail, on_delete=models.DO_NOTHING, null=True, blank=True
     )
@@ -277,8 +288,19 @@ class Project(models.Model):
 
     @override
     def save(self, *args, **kwargs):
-        self.full_clean()
-        super(Project, self).save(*args, **kwargs)
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            stored_status = None
+            if not self._state.adding:
+                stored_status = (
+                    type(self).objects.using(using).select_for_update()
+                    .filter(pk=self.pk)
+                    .values_list("projectProgrammeStatus", flat=True)
+                    .first()
+                )
+            self.projectProgrammeStatus = stored_status or self.ProgrammeStatus.NOT_STARTED
+            self.full_clean()
+            super(Project, self).save(*args, **kwargs)
 
     @override
     def clean(self):
