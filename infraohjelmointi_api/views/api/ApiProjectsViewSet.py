@@ -82,7 +82,8 @@ class ApiProjectsViewSet(BaseViewSet):
         operation_description="""
         `GET /api/projects/{id}`
 
-        Get specific project data.
+        Get specific project data. `pwFolderLink` is null until a ProjectWise
+        folder identifier has been stored for the project's current hkrId.
         """,
     )
     def retrieve(self, request, pk=None):

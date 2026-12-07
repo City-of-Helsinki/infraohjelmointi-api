@@ -200,6 +200,29 @@ class ApiTestCase(CacheClearingMixin, TestCase):
         self.project.pwInstanceId = None
         self.assertIsNone(serializer.get_pw_folder_link(self.project))
 
+    @patch("infraohjelmointi_api.services.ProjectWiseService.ProjectWiseService.get_project_from_pw")
+    @patch.dict("os.environ", {"PW_PROJECT_FOLDER_LINK": "https://example.test/{}"})
+    def test_api_pw_link_refreshes_after_hkr_id_changes(self, mock_pw_lookup):
+        from infraohjelmointi_api.serializers.serializer_utils import get_pw_folder_link_for_project
+
+        setup_sync_client(self)
+        Project.objects.filter(pk=self.project_id).update(hkrId=123, pwInstanceId="old-folder")
+        project = Project.objects.get(pk=self.project_id)
+        self.assertEqual(self.client.get(f"/api/projects/{self.project_id}/").json()["pwFolderLink"],
+                         "https://example.test/old-folder")
+
+        project.hkrId = 456
+        project.save(update_fields=["hkrId"])
+        self.assertIsNone(self.client.get(f"/api/projects/{self.project_id}/").json()["pwFolderLink"])
+        mock_pw_lookup.assert_not_called()
+
+        mock_pw_lookup.return_value = {"instanceId": "new-folder"}
+        self.assertEqual(get_pw_folder_link_for_project(project), "https://example.test/new-folder")
+        mock_pw_lookup.assert_called_once_with(id=456)
+        self.assertEqual(self.client.get(f"/api/projects/{self.project_id}/").json()["pwFolderLink"],
+                         "https://example.test/new-folder")
+        mock_pw_lookup.assert_called_once()
+
     def test_api_GET_project_holding_time_is_null_when_zero(self):
         setup_sync_client(self)
         asset_class = TalpaAssetClass.objects.create(

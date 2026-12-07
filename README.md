@@ -386,9 +386,14 @@ python manage.py refresh_pw_folder_links
 ```
 
 External project detail links are null until the cache is populated by this command
-or an existing ProjectWise lookup. Run the command during a quiet period and rerun it
-if projects change while it is running or it reports failures or conflicts. It is not
-a continuous synchronization job.
+or an existing ProjectWise lookup. External project list responses always contain a
+null `pwFolderLink`; neither external endpoint contacts ProjectWise. If a folder is
+recreated, its link may remain stale until an existing lookup or a manual refresh
+updates it. A changed or removed `hkrId` clears the stored identifier.
+
+Run the command during a quiet period and rerun it if projects change while it is
+running or it reports failures or conflicts. It is not a continuous synchronization
+job.
 
 1. **From ProjectWise to Infra Tool**:
    - Sync all projects in the database from ProjectWise:
