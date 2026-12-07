@@ -1,9 +1,11 @@
 import datetime
 import json
+from io import StringIO
 from unittest.mock import patch
 import uuid
 from types import SimpleNamespace
 from asgiref.sync import async_to_sync, sync_to_async
+from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase, AsyncClient
 from django.test.utils import CaptureQueriesContext
@@ -190,6 +192,22 @@ class ApiTestCase(CacheClearingMixin, TestCase):
              CaptureQueriesContext(connection) as queries:
             self.assertEqual(serializer.get_pw_folder_link(self.project), "https://example.test/folder")
         self.assertEqual(len(queries), 0)
+
+    @patch("infraohjelmointi_api.services.ProjectWiseService.ProjectWiseService.get_project_from_pw")
+    @patch.dict("os.environ", {"PW_PROJECT_FOLDER_LINK": "https://example.test/{}"})
+    def test_api_detail_uses_backfilled_pw_link_without_live_lookup(self, mock_pw_lookup):
+        setup_sync_client(self)
+        Project.objects.filter(pk=self.project_id).update(hkrId=123, pwInstanceId="")
+        endpoint = f"/api/projects/{self.project_id}/"
+
+        self.assertIsNone(self.client.get(endpoint).json()["pwFolderLink"])
+        mock_pw_lookup.assert_not_called()
+
+        mock_pw_lookup.return_value = {"instanceId": "backfilled-folder"}
+        call_command("refresh_pw_folder_links", stdout=StringIO())
+        self.assertEqual(self.client.get(endpoint).json()["pwFolderLink"],
+                         "https://example.test/backfilled-folder")
+        mock_pw_lookup.assert_called_once()
 
     def test_api_pw_link_is_not_returned_for_list_or_missing_cache(self):
         serializer = ApiProjectGetSerializer(context={"view": SimpleNamespace(action="list")})
