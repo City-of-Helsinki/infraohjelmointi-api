@@ -70,6 +70,26 @@ class ProjectFolderCacheTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.project.pwInstanceId, "new-folder")
 
+    def test_save_error_restores_in_memory_cache_and_database_cache(self):
+        def fail_save(sender, instance, **kwargs):
+            raise RuntimeError("save failed")
+        pre_save.connect(fail_save, sender=Project, weak=False)
+        try:
+            self.project.name = "Changed"
+            with self.assertRaisesMessage(RuntimeError, "save failed"):
+                self.project.save(update_fields=["name"])
+        finally:
+            pre_save.disconnect(fail_save, sender=Project)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.pwInstanceId, "folder")
+
+    def test_positional_hkr_save_clears_cache(self):
+        self.project.hkrId = 456
+        self.project.save(False, False, "default", ["hkrId"])
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.hkrId, 456)
+        self.assertIsNone(self.project.pwInstanceId)
+
     def test_partial_hkr_save_keeps_id_and_folder_together(self):
         def change_hkr(sender, instance, **kwargs):
             Project.objects.filter(pk=instance.pk).update(hkrId=456, pwInstanceId="other-folder")

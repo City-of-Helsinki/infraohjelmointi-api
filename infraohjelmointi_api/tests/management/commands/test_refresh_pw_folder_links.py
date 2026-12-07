@@ -56,6 +56,15 @@ class RefreshPwFolderLinksTests(TestCase):
         call_command("refresh_pw_folder_links", stdout=StringIO())
         self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="pw-folder").count(), 2)
 
+    def test_projects_without_hkr_id_are_not_refreshed(self, service_class):
+        Project.objects.all().update(hkrId=None)
+        output = StringIO()
+
+        call_command("refresh_pw_folder_links", stdout=output)
+
+        self.assertIn("updated=0 missing=0 failed=0 conflicted=0 skipped=0", output.getvalue())
+        service_class.return_value.get_project_from_pw.assert_not_called()
+
     def test_moved_project_is_skipped(self, service_class):
         def lookup(hkr_id, timeout):
             Project.objects.filter(pk=self.first.pk).update(hkrId=456, pwInstanceId=None)
