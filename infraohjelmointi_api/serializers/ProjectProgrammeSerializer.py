@@ -1,5 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
 from rest_framework import serializers
+from infraohjelmointi_api.validators.LinkValidator import validate_link_value
 from infraohjelmointi_api.validators.ProjectProgrammeValidator import (
     BASIC_INFO_REQUIRED_FIELDS,
     BRIEF_BASIC_INFO_REQUIRED_FIELDS,
@@ -67,6 +68,7 @@ class ProjectProgrammeLinkUpdateSerializer(serializers.ModelSerializer):
         model = ProjectProgrammeLink
         fields = "__all__"
         read_only_fields = ["createdDate", "updatedDate"]
+        extra_kwargs = {"value": {"validators": [validate_link_value]}}
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -104,7 +106,7 @@ class ProjectProgrammeLinkUpdateSerializer(serializers.ModelSerializer):
 
 
 class ProjectProgrammeSectionLinkSerializer(serializers.Serializer):
-    value = serializers.CharField(max_length=500, allow_blank=True)
+    value = serializers.CharField(max_length=500, allow_blank=True, validators=[validate_link_value])
     description = serializers.CharField(allow_blank=True, required=False, default="")
 
     def validate(self, attrs):

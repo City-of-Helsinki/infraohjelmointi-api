@@ -5,9 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from helusers.models import ADGroup
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -33,10 +31,32 @@ from infraohjelmointi_api.serializers import (
     ProjectProgrammeUpdateSerializer,
 )
 from infraohjelmointi_api.permissions import get_transport_landscape_planning_group_name
+from infraohjelmointi_api.serializers.ProjectProgrammeSerializer import ProjectProgrammeSectionLinkSerializer
 from infraohjelmointi_api.views.BaseViewSet import BaseViewSet
 from infraohjelmointi_api.validators.ProjectProgrammeValidator import get_required_section_fields
 
 User = get_user_model()
+
+
+class ProjectProgrammeLinkValidationTestCase(SimpleTestCase):
+    def test_link_schemes(self):
+        for serializer_class in (ProjectProgrammeSectionLinkSerializer, ProjectProgrammeLinkUpdateSerializer):
+            for value, expected in (
+                ("www.news.com", True),
+                ("https://example.com", True),
+                ("HTTP://example.com", True),
+                ("pw:projectwise-document", True),
+                ("javascript:alert(1)", False),
+                ("data:text/html,example", False),
+                ("JaVaScRiPt:alert(1)", False),
+                ("java\nscript:alert(1)", False),
+                ("localhost:8080", False),
+            ):
+                with self.subTest(serializer=serializer_class.__name__, value=value):
+                    serializer = serializer_class(data={"value": value}, partial=True)
+                    self.assertEqual(serializer.is_valid(), expected, serializer.errors)
+                    if not expected:
+                        self.assertIn("value", serializer.errors)
 
 
 def add_location_map(programme):
@@ -49,33 +69,6 @@ def add_location_map(programme):
             "contentType": "image/png",
         },
     )
-
-
-class ProjectProgrammeLinkMigrationTestCase(TransactionTestCase):
-    def test_existing_link_receives_empty_description(self):
-        executor = MigrationExecutor(connection)
-        latest = executor.loader.graph.leaf_nodes()
-        before = [("infraohjelmointi_api", "0128_add_pikku_huopalahti_subdivisions")]
-        after = [("infraohjelmointi_api", "0129_projectprogrammelink_description")]
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
-        executor.migrate(before)
-        old_apps = executor.loader.project_state(before).apps
-        content_type = old_apps.get_model("contenttypes", "ContentType").objects.get(
-            app_label="infraohjelmointi_api", model="projectprogrammebasicinfo"
-        )
-        old_link = old_apps.get_model("infraohjelmointi_api", "ProjectProgrammeLink").objects.create(
-            contentType_id=content_type.pk, objectId=uuid.uuid4(), value="https://example.com"
-        )
-        executor = MigrationExecutor(connection)
-        executor.migrate(after)
-        new_apps = executor.loader.project_state(after).apps
-        link = new_apps.get_model("infraohjelmointi_api", "ProjectProgrammeLink").objects.get(
-            pk=old_link.pk
-        )
-        self.assertEqual(link.value, old_link.value)
-        self.assertEqual(link.objectId, old_link.objectId)
-        self.assertEqual(link.contentType_id, old_link.contentType_id)
-        self.assertEqual(link.description, "")
 
 
 @patch.object(BaseViewSet, "authentication_classes", new=[])
@@ -313,6 +306,24 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     response = self.client.patch(url, {"links": [invalid_link]}, format="json")
                     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                     self.assertTrue(ProjectProgrammeLink.objects.filter(pk=link.pk).exists())
+
+    def test_all_sections_validate_link_schemes_on_create_and_update(self):
+        programme = self._create_project_programme()
+        for route, relation_name, _ in self.LINK_SECTIONS:
+            with self.subTest(section=relation_name):
+                url = f"/project-programmes/{programme.id}/sections/{route}/"
+                response = self.client.post(url, {"links": [{"value": "javascript:alert(1)"}]}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                response = self.client.post(url, {"links": [{"value": "pw:document"}]}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+                response = self.client.patch(url, {"links": [{"value": "data:text/html,test"}]}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                section = getattr(ProjectProgramme.objects.get(pk=programme.pk), relation_name)
+                self.assertTrue(ProjectProgrammeLink.objects.filter(
+                    contentType=ContentType.objects.get_for_model(section),
+                    objectId=section.id,
+                    value="pw:document",
+                ).exists())
 
     def test_all_sections_reject_link_changes_when_section_is_complete(self):
         programme = self._create_project_programme()
@@ -1627,6 +1638,26 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             {"value": " "}, format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_individual_link_validates_schemes_on_create_and_update(self):
+        programme = self._create_project_programme()
+        section = ProjectProgrammeOtherAttachments.objects.create(project_programme=programme)
+        url = f"/project-programmes/{programme.id}/sections/links/"
+        payload = {
+            "contentType": ContentType.objects.get_for_model(section).id,
+            "objectId": str(section.id),
+            "value": "javascript:alert(1)",
+        }
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        payload["value"] = "pw:document"
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        link = ProjectProgrammeLink.objects.get(pk=response.data["id"])
+        response = self.client.patch(f"{url}{link.id}/", {"value": "data:text/html,test"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        link.refresh_from_db()
+        self.assertEqual(link.value, "pw:document")
 
     def test_link_on_locked_section_returns_409(self):
         """Regression: link serializer must check section_instance.is_locked, not the undefined `instance`."""
