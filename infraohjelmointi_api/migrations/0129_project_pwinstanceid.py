@@ -10,6 +10,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="project",
             name="pwInstanceId",
-            field=models.CharField(blank=True, max_length=256, null=True),
+            field=models.CharField(blank=True, max_length=256),
         ),
     ]

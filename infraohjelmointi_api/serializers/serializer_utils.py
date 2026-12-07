@@ -119,11 +119,11 @@ def get_pw_folder_link_for_project(project: Project, pw_service=None):
     project_id, hkr_id, previous_id = project.pk, project.hkrId, project.pwInstanceId
     try:
         pw_project = pw_service.get_project_from_pw(id=hkr_id)
-        pwInstanceId = pw_project.get("instanceId")
-        if not valid_pw_instance_id(pwInstanceId):
+        pw_instance_id = pw_project.get("instanceId")
+        if not valid_pw_instance_id(pw_instance_id):
             return None
         cache_pw_folder_id(project_id, hkr_id, previous_id, pw_project)
-        return env("PW_PROJECT_FOLDER_LINK").format(pwInstanceId)
+        return env("PW_PROJECT_FOLDER_LINK").format(pw_instance_id)
     except PWProjectNotFoundError:
         cache_pw_folder_id(project_id, hkr_id, previous_id, None)
         return None

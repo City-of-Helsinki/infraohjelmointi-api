@@ -163,9 +163,9 @@ class ProjectWiseService:
             )
         except PWProjectNotFoundError as e:
             cache_pw_folder_id(project_id, hkr_id, previous_id, None)
-            logger.error(e)
+            logger.exception("%s", e)
         except PWProjectResponseError as e:
-            logger.error(e)
+            logger.exception("%s", e)
         except Exception as e:
             logger.error(
                 "Error occurred while syncing project '{}' with PW id '{}'. \nError: {}".format(

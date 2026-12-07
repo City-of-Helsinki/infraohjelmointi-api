@@ -59,7 +59,7 @@ class Project(models.Model):
     )
     effectHousing = models.BooleanField(default=False)
     hkrId = models.PositiveBigIntegerField(blank=True, null=True)
-    pwInstanceId = models.CharField(max_length=256, blank=True, null=True)
+    pwInstanceId = models.CharField(max_length=256, blank=True)
     entityName = models.CharField(max_length=256, blank=True, null=True)
     sapProject = models.CharField(max_length=100, blank=True, null=True)
     sapNetwork = models.JSONField(blank=True, null=True)
@@ -284,33 +284,29 @@ class Project(models.Model):
         update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
         if update_fields is not None:
             update_fields = frozenset(update_fields)
+            if "hkrId" in update_fields:
+                update_fields = update_fields | {"pwInstanceId"}
             if len(args) > 3:
                 args = (*args[:3], update_fields, *args[4:])
             else:
                 kwargs["update_fields"] = update_fields
+        if (update_fields is None or "hkrId" in update_fields) and not self._state.adding:
+            previous_id = self.pwInstanceId
+            self.pwInstanceId = models.Case(
+                models.When(hkrId=self.hkrId, then=models.F("pwInstanceId")),
+                default=models.Value(""),
+                output_field=models.CharField(max_length=256),
+            )
+            try:
+                with transaction.atomic(using=using):
+                    super(Project, self).save(*args, **kwargs)
+                    self.refresh_from_db(using=using, fields=["pwInstanceId"])
+            except Exception:
+                self.pwInstanceId = previous_id
+                raise
+            return
         if update_fields is None or "hkrId" in update_fields:
-            if update_fields is not None:
-                update_fields = update_fields | {"pwInstanceId"}
-                if len(args) > 3:
-                    args = (*args[:3], update_fields, *args[4:])
-                else:
-                    kwargs["update_fields"] = update_fields
-            if not self._state.adding:
-                previous_id = self.pwInstanceId
-                self.pwInstanceId = models.Case(
-                    models.When(hkrId=self.hkrId, then=models.F("pwInstanceId")),
-                    default=models.Value(None),
-                    output_field=models.CharField(max_length=256),
-                )
-                try:
-                    with transaction.atomic(using=using):
-                        super(Project, self).save(*args, **kwargs)
-                        self.refresh_from_db(using=using, fields=["pwInstanceId"])
-                except Exception:
-                    self.pwInstanceId = previous_id
-                    raise
-                return
-            self.pwInstanceId = None
+            self.pwInstanceId = ""
         super(Project, self).save(*args, **kwargs)
 
     @override

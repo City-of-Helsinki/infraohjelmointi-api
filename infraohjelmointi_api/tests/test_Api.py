@@ -179,7 +179,7 @@ class ApiTestCase(CacheClearingMixin, TestCase):
                 self.assertIsNone(projects[0]["pwFolderLink"])
                 self.assertNotIn("pwInstanceId", projects[0])
 
-            Project.objects.filter(pk=self.project_id).update(pwInstanceId=None)
+            Project.objects.filter(pk=self.project_id).update(pwInstanceId="")
             self.assertIsNone(self.client.get(f"/api/projects/{self.project_id}/").json()["pwFolderLink"])
         mock_pw_lookup.assert_not_called()
 
@@ -197,7 +197,7 @@ class ApiTestCase(CacheClearingMixin, TestCase):
         self.assertIsNone(serializer.get_pw_folder_link(self.project))
 
         serializer = ApiProjectGetSerializer(context={"view": SimpleNamespace(action="retrieve")})
-        self.project.pwInstanceId = None
+        self.project.pwInstanceId = ""
         self.assertIsNone(serializer.get_pw_folder_link(self.project))
 
     @patch("infraohjelmointi_api.services.ProjectWiseService.ProjectWiseService.get_project_from_pw")

@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
-from django.db import DatabaseError, connection, connections, transaction
+from django.db import DatabaseError, IntegrityError, connection, connections, transaction
 from django.db.models.signals import post_save, pre_save
 from django.test import TestCase, TransactionTestCase
 from unittest.mock import Mock, patch
@@ -24,6 +24,13 @@ class ProjectFolderCacheTests(TestCase):
         Project.objects.filter(pk=self.project.pk).update(pwInstanceId="folder")
         self.project.refresh_from_db()
 
+    def test_new_project_has_non_null_empty_folder_id(self):
+        project = Project.objects.create(name="New", description="Description", hkrId=456)
+        project.refresh_from_db()
+        self.assertEqual(project.pwInstanceId, "")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Project.objects.filter(pk=project.pk).update(pwInstanceId=None)
+
     def test_project_serializers_do_not_expose_or_accept_cache(self):
         for serializer_class in (ProjectCreateSerializer, ProjectGetSerializer, ProjectWithFinancesSerializer):
             self.assertNotIn("pwInstanceId", serializer_class().fields)
@@ -40,7 +47,7 @@ class ProjectFolderCacheTests(TestCase):
                 self.project.save(update_fields=["hkrId"])
                 self.project.refresh_from_db()
                 self.assertEqual(self.project.hkrId, new_id)
-                self.assertIsNone(self.project.pwInstanceId)
+                self.assertEqual(self.project.pwInstanceId, "")
 
     def test_unchanged_id_preserves_current_database_cache(self):
         Project.objects.filter(pk=self.project.pk).update(pwInstanceId="new-folder")
@@ -105,7 +112,7 @@ class ProjectFolderCacheTests(TestCase):
         self.project.save(False, False, "default", ["hkrId"])
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 456)
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     def test_partial_hkr_save_keeps_id_and_folder_together(self):
         def change_hkr(sender, instance, **kwargs):
@@ -117,7 +124,7 @@ class ProjectFolderCacheTests(TestCase):
             pre_save.disconnect(change_hkr, sender=Project)
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 123)
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     def test_deferred_project_save_keeps_cache(self):
         project = Project.objects.only("id", "name", "description").get(pk=self.project.pk)
@@ -134,7 +141,7 @@ class ProjectFolderCacheTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 456)
         self.assertEqual(self.project.name, "Changed")
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     def test_stale_save_clears_cache_when_restoring_old_id(self):
         Project.objects.filter(pk=self.project.pk).update(hkrId=456, pwInstanceId="other-folder")
@@ -142,7 +149,7 @@ class ProjectFolderCacheTests(TestCase):
         self.project.save()
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 123)
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     @patch.dict("os.environ", {"PW_PROJECT_FOLDER_LINK": "https://example.test/{}"})
     def test_existing_link_lookup_caches_valid_id(self):
@@ -171,7 +178,7 @@ class ProjectFolderCacheTests(TestCase):
         service.get_project_from_pw.side_effect = PWProjectNotFoundError("missing")
         self.assertIsNone(get_pw_folder_link_for_project(self.project, service))
         self.project.refresh_from_db()
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     def test_unchanged_folder_does_not_write(self):
         with self.assertNumQueries(0):
@@ -189,7 +196,7 @@ class ProjectFolderCacheTests(TestCase):
 
     def test_lookup_does_not_overwrite_changed_id_or_cache(self):
         service = Mock()
-        for changes in ({"hkrId": 456, "pwInstanceId": None}, {"pwInstanceId": "newer"}):
+        for changes in ({"hkrId": 456, "pwInstanceId": ""}, {"pwInstanceId": "newer"}):
             with self.subTest(changes=changes):
                 Project.objects.filter(pk=self.project.pk).update(hkrId=123, pwInstanceId="folder")
                 self.project.refresh_from_db()
@@ -212,7 +219,7 @@ class ProjectFolderCacheTests(TestCase):
     def test_sync_from_pw_reloads_and_skips_changed_hkr_id(self):
         service = ProjectWiseService()
         def lookup(hkr_id):
-            Project.objects.filter(pk=self.project.pk).update(hkrId=456, pwInstanceId=None)
+            Project.objects.filter(pk=self.project.pk).update(hkrId=456, pwInstanceId="")
             return {"instanceId": "old-response"}
         with patch.object(service, "get_project_from_pw", side_effect=lookup), patch.object(
             service, "_ProjectWiseService__proceed_with_pw_project"
@@ -221,7 +228,7 @@ class ProjectFolderCacheTests(TestCase):
         apply_data.assert_not_called()
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 456)
-        self.assertIsNone(self.project.pwInstanceId)
+        self.assertEqual(self.project.pwInstanceId, "")
 
     @patch.dict("os.environ", {"PW_SYNC_ENABLED": "True"})
     def test_missing_folder_clears_cache_in_both_sync_directions(self):
@@ -229,13 +236,13 @@ class ProjectFolderCacheTests(TestCase):
         with patch.object(service, "get_project_from_pw", side_effect=PWProjectNotFoundError("missing")):
             service.sync_projects_from_pw([self.project])
             self.project.refresh_from_db()
-            self.assertIsNone(self.project.pwInstanceId)
+            self.assertEqual(self.project.pwInstanceId, "")
             Project.objects.filter(pk=self.project.pk).update(pwInstanceId="folder")
             self.project.refresh_from_db()
             with self.assertRaises(PWProjectNotFoundError):
                 service.sync_project_to_pw(data={}, project=self.project)
             self.project.refresh_from_db()
-            self.assertIsNone(self.project.pwInstanceId)
+            self.assertEqual(self.project.pwInstanceId, "")
 
     def test_sync_from_pw_preserves_cached_folder_when_pw_is_unavailable(self):
         service = ProjectWiseService()
@@ -246,6 +253,7 @@ class ProjectFolderCacheTests(TestCase):
 
         apply_data.assert_not_called()
         self.assertIn("unavailable", logs.output[0])
+        self.assertIn("Traceback", logs.output[0])
         self.project.refresh_from_db()
         self.assertEqual(self.project.pwInstanceId, "folder")
 
@@ -349,7 +357,7 @@ class ProjectFolderCacheTests(TestCase):
                     handler.proceed_with_project_row(row, self.project.name, None, None, None)
                 self.project.refresh_from_db()
                 self.assertEqual(self.project.hkrId, 456)
-                self.assertIsNone(self.project.pwInstanceId)
+                self.assertEqual(self.project.pwInstanceId, "")
 
 
 class ProjectFolderCacheLockTests(TransactionTestCase):

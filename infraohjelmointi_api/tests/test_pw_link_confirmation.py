@@ -202,7 +202,7 @@ class PWLinkConfirmationGuardTestCase(_ProjectFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 200, msg=response.content)
         self.project_with_hkr.refresh_from_db()
         self.assertEqual(self.project_with_hkr.hkrId, 8080)
-        self.assertIsNone(self.project_with_hkr.pwInstanceId)
+        self.assertEqual(self.project_with_hkr.pwInstanceId, "")
 
     def test_put_with_unconfirmed_hkr_id_is_refused(self, mock_sync):
         response = self.client.put(

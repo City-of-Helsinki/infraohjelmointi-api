@@ -6,7 +6,7 @@ def valid_pw_instance_id(value):
 
 
 def cache_pw_folder_id(project_id, hkr_id, previous_id, pw_project):
-    instance_id = pw_project.get("instanceId") if isinstance(pw_project, dict) else None
+    instance_id = pw_project.get("instanceId") if isinstance(pw_project, dict) else ""
     if pw_project is not None and not valid_pw_instance_id(instance_id):
         return False
     if instance_id == previous_id:

@@ -38,7 +38,22 @@ class RefreshPwFolderLinksTests(TestCase):
         output = StringIO()
         call_command("refresh_pw_folder_links", stdout=output)
         self.assertIn("missing=1", output.getvalue())
-        self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId__isnull=True).count(), 2)
+        self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="").count(), 2)
+
+    def test_failed_lookup_does_not_stop_later_projects(self, service_class):
+        later = Project.objects.create(name="Later", description="Description", hkrId=456)
+        service_class.return_value.get_project_from_pw.side_effect = [
+            requests.Timeout("unavailable"), {"instanceId": "later-folder"}
+        ]
+        output = StringIO()
+
+        with self.assertRaises(CommandError):
+            call_command("refresh_pw_folder_links", stdout=output)
+
+        self.assertIn("updated=1 missing=0 failed=1 conflicted=0 skipped=0", output.getvalue())
+        self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="old").count(), 2)
+        later.refresh_from_db()
+        self.assertEqual(later.pwInstanceId, "later-folder")
 
     def test_changed_cache_conflicts_and_rerun_succeeds(self, service_class):
         def lookup(hkr_id, timeout):
@@ -81,18 +96,18 @@ class RefreshPwFolderLinksTests(TestCase):
         self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="pw-folder").count(), 2)
         later.refresh_from_db()
         self.assertIsNone(later.hkrId)
-        self.assertIsNone(later.pwInstanceId)
+        self.assertEqual(later.pwInstanceId, "")
 
     def test_moved_project_is_skipped(self, service_class):
         def lookup(hkr_id, timeout):
-            Project.objects.filter(pk=self.first.pk).update(hkrId=456, pwInstanceId=None)
+            Project.objects.filter(pk=self.first.pk).update(hkrId=456, pwInstanceId="")
             return {"instanceId": "pw-folder"}
         service_class.return_value.get_project_from_pw.side_effect = lookup
         output = StringIO()
         with self.assertRaises(CommandError):
             call_command("refresh_pw_folder_links", stdout=output)
         self.first.refresh_from_db()
-        self.assertIsNone(self.first.pwInstanceId)
+        self.assertEqual(self.first.pwInstanceId, "")
         self.assertIn("conflicted=1 skipped=1", output.getvalue())
 
     def test_new_matching_project_after_snapshot_is_left_for_rerun(self, service_class):
@@ -103,4 +118,4 @@ class RefreshPwFolderLinksTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("refresh_pw_folder_links", stdout=StringIO())
         self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="pw-folder").count(), 2)
-        self.assertIsNone(Project.objects.get(name="New").pwInstanceId)
+        self.assertEqual(Project.objects.get(name="New").pwInstanceId, "")
