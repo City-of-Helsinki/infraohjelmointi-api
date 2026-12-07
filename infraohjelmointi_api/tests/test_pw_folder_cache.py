@@ -83,6 +83,23 @@ class ProjectFolderCacheTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.project.pwInstanceId, "folder")
 
+    def test_failed_hkr_save_rolls_back_id_and_restores_in_memory_cache(self):
+        def fail_save(sender, instance, **kwargs):
+            raise RuntimeError("save failed")
+
+        post_save.connect(fail_save, sender=Project, weak=False)
+        try:
+            self.project.hkrId = 456
+            with self.assertRaisesMessage(RuntimeError, "save failed"):
+                self.project.save(update_fields=["hkrId"])
+            self.assertEqual(self.project.pwInstanceId, "folder")
+        finally:
+            post_save.disconnect(fail_save, sender=Project)
+
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.hkrId, 123)
+        self.assertEqual(self.project.pwInstanceId, "folder")
+
     def test_positional_hkr_save_clears_cache(self):
         self.project.hkrId = 456
         self.project.save(False, False, "default", ["hkrId"])
@@ -219,6 +236,28 @@ class ProjectFolderCacheTests(TestCase):
                 service.sync_project_to_pw(data={}, project=self.project)
             self.project.refresh_from_db()
             self.assertIsNone(self.project.pwInstanceId)
+
+    def test_sync_from_pw_preserves_cached_folder_when_pw_is_unavailable(self):
+        service = ProjectWiseService()
+        with patch.object(service, "get_project_from_pw", side_effect=PWProjectResponseError("unavailable")), \
+             patch.object(service, "_ProjectWiseService__proceed_with_pw_project") as apply_data, \
+             self.assertLogs("infraohjelmointi_api", level="ERROR") as logs:
+            service.sync_projects_from_pw([self.project])
+
+        apply_data.assert_not_called()
+        self.assertIn("unavailable", logs.output[0])
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.pwInstanceId, "folder")
+
+    @patch.dict("os.environ", {"PW_SYNC_ENABLED": "True"})
+    def test_sync_to_pw_preserves_cached_folder_when_pw_is_unavailable(self):
+        service = ProjectWiseService()
+        with patch.object(service, "get_project_from_pw", side_effect=PWProjectResponseError("unavailable")):
+            with self.assertRaisesMessage(PWProjectResponseError, "unavailable"):
+                service.sync_project_to_pw(data={}, project=self.project)
+
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.pwInstanceId, "folder")
 
     def test_sync_from_pw_caches_folder_when_data_cannot_be_applied(self):
         service = ProjectWiseService()

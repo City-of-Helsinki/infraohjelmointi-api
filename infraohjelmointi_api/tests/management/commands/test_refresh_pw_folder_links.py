@@ -65,6 +65,24 @@ class RefreshPwFolderLinksTests(TestCase):
         self.assertIn("updated=0 missing=0 failed=0 conflicted=0 skipped=0", output.getvalue())
         service_class.return_value.get_project_from_pw.assert_not_called()
 
+    def test_id_removed_before_its_snapshot_is_not_looked_up(self, service_class):
+        later = Project.objects.create(name="Later", description="Description", hkrId=456)
+
+        def lookup(hkr_id, timeout):
+            Project.objects.filter(pk=later.pk).update(hkrId=None)
+            return {"instanceId": "pw-folder"}
+
+        service_class.return_value.get_project_from_pw.side_effect = lookup
+        output = StringIO()
+        call_command("refresh_pw_folder_links", stdout=output)
+
+        service_class.return_value.get_project_from_pw.assert_called_once_with(123, timeout=service_class.return_value.PW_NAME_LOOKUP_TIMEOUT_SECONDS)
+        self.assertIn("updated=1 missing=0 failed=0 conflicted=0 skipped=0", output.getvalue())
+        self.assertEqual(Project.objects.filter(hkrId=123, pwInstanceId="pw-folder").count(), 2)
+        later.refresh_from_db()
+        self.assertIsNone(later.hkrId)
+        self.assertIsNone(later.pwInstanceId)
+
     def test_moved_project_is_skipped(self, service_class):
         def lookup(hkr_id, timeout):
             Project.objects.filter(pk=self.first.pk).update(hkrId=456, pwInstanceId=None)
