@@ -191,6 +191,15 @@ class ApiTestCase(CacheClearingMixin, TestCase):
             self.assertEqual(serializer.get_pw_folder_link(self.project), "https://example.test/folder")
         self.assertEqual(len(queries), 0)
 
+    def test_api_pw_link_is_not_returned_for_list_or_missing_cache(self):
+        serializer = ApiProjectGetSerializer(context={"view": SimpleNamespace(action="list")})
+        self.project.pwInstanceId = "folder"
+        self.assertIsNone(serializer.get_pw_folder_link(self.project))
+
+        serializer = ApiProjectGetSerializer(context={"view": SimpleNamespace(action="retrieve")})
+        self.project.pwInstanceId = None
+        self.assertIsNone(serializer.get_pw_folder_link(self.project))
+
     def test_api_GET_project_holding_time_is_null_when_zero(self):
         setup_sync_client(self)
         asset_class = TalpaAssetClass.objects.create(
