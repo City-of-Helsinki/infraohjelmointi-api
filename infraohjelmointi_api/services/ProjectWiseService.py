@@ -151,6 +151,7 @@ class ProjectWiseService:
 
             project = Project.objects.filter(pk=project_id, hkrId=hkr_id).first()
             if project is None:
+                logger.info("Skipping PW sync for project %s with HKR ID %s: project was deleted or its HKR ID changed", project_id, hkr_id)
                 return
             try:
                 self.__proceed_with_pw_project(pw_project=pw_project, project=project)
@@ -163,9 +164,9 @@ class ProjectWiseService:
             )
         except PWProjectNotFoundError as e:
             cache_pw_folder_id(project_id, hkr_id, previous_id, None)
-            logger.exception("%s", e)
+            logger.warning("%s", e)
         except PWProjectResponseError as e:
-            logger.exception("%s", e)
+            logger.error("%s", e)
         except Exception as e:
             logger.error(
                 "Error occurred while syncing project '{}' with PW id '{}'. \nError: {}".format(

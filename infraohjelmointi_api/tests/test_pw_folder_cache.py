@@ -107,9 +107,9 @@ class ProjectFolderCacheTests(TestCase):
         self.assertEqual(self.project.hkrId, 123)
         self.assertEqual(self.project.pwInstanceId, "folder")
 
-    def test_positional_hkr_save_clears_cache(self):
+    def test_keyword_hkr_save_clears_cache(self):
         self.project.hkrId = 456
-        self.project.save(False, False, "default", ["hkrId"])
+        self.project.save(using="default", update_fields=["hkrId"])
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 456)
         self.assertEqual(self.project.pwInstanceId, "")
@@ -223,9 +223,12 @@ class ProjectFolderCacheTests(TestCase):
             return {"instanceId": "old-response"}
         with patch.object(service, "get_project_from_pw", side_effect=lookup), patch.object(
             service, "_ProjectWiseService__proceed_with_pw_project"
-        ) as apply_data:
+        ) as apply_data, self.assertLogs("infraohjelmointi_api", level="INFO") as logs:
             service.sync_projects_from_pw([self.project])
         apply_data.assert_not_called()
+        self.assertIn(str(self.project.pk), logs.output[0])
+        self.assertIn("123", logs.output[0])
+        self.assertIn("Skipping PW sync", logs.output[0])
         self.project.refresh_from_db()
         self.assertEqual(self.project.hkrId, 456)
         self.assertEqual(self.project.pwInstanceId, "")
@@ -234,7 +237,12 @@ class ProjectFolderCacheTests(TestCase):
     def test_missing_folder_clears_cache_in_both_sync_directions(self):
         service = ProjectWiseService()
         with patch.object(service, "get_project_from_pw", side_effect=PWProjectNotFoundError("missing")):
-            service.sync_projects_from_pw([self.project])
+            with self.assertLogs("infraohjelmointi_api", level="WARNING") as logs:
+                service.sync_projects_from_pw([self.project])
+            self.assertEqual(len(logs.records), 1)
+            self.assertEqual(logs.records[0].levelname, "WARNING")
+            self.assertIn("missing", logs.output[0])
+            self.assertIsNone(logs.records[0].exc_info)
             self.project.refresh_from_db()
             self.assertEqual(self.project.pwInstanceId, "")
             Project.objects.filter(pk=self.project.pk).update(pwInstanceId="folder")
@@ -253,7 +261,8 @@ class ProjectFolderCacheTests(TestCase):
 
         apply_data.assert_not_called()
         self.assertIn("unavailable", logs.output[0])
-        self.assertIn("Traceback", logs.output[0])
+        self.assertEqual(logs.records[0].levelname, "ERROR")
+        self.assertIsNone(logs.records[0].exc_info)
         self.project.refresh_from_db()
         self.assertEqual(self.project.pwInstanceId, "folder")
 

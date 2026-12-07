@@ -276,27 +276,18 @@ class Project(models.Model):
     def _strip_whitespaces(self, inputString: str) -> str:
         return "\n".join(" ".join(line.split()) for line in inputString.split("\n"))
 
-    @staticmethod
-    def _normalize_update_fields(args, kwargs):
-        update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
+    def save(self, **kwargs):
+        self.full_clean()
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = frozenset(update_fields)
             if "hkrId" in update_fields:
                 update_fields = update_fields | {"pwInstanceId"}
-            if len(args) > 3:
-                args = (*args[:3], update_fields, *args[4:])
-            else:
-                kwargs["update_fields"] = update_fields
-        return args, kwargs, update_fields
-
-    @override
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        using = kwargs.get("using") or (args[2] if len(args) > 2 else None)
-        using = using or router.db_for_write(type(self), instance=self)
-        args, kwargs, update_fields = self._normalize_update_fields(args, kwargs)
+            kwargs["update_fields"] = update_fields
         if (update_fields is None or "hkrId" in update_fields) and not self._state.adding:
             previous_id = self.pwInstanceId
+            # Synchronous save signal receivers see this expression instead of a string.
             self.pwInstanceId = models.Case(
                 models.When(hkrId=self.hkrId, then=models.F("pwInstanceId")),
                 default=models.Value(""),
@@ -304,15 +295,15 @@ class Project(models.Model):
             )
             try:
                 with transaction.atomic(using=using):
-                    super(Project, self).save(*args, **kwargs)
+                    super(Project, self).save(**kwargs)
                     self.refresh_from_db(using=using, fields=["pwInstanceId"])
             except Exception:
                 self.pwInstanceId = previous_id
                 raise
             return
-        if update_fields is None or "hkrId" in update_fields:
+        if self._state.adding:
             self.pwInstanceId = ""
-        super(Project, self).save(*args, **kwargs)
+        super(Project, self).save(**kwargs)
 
     @override
     def clean(self):

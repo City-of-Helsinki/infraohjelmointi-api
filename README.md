@@ -391,6 +391,13 @@ null `pwFolderLink`; neither external endpoint contacts ProjectWise. If a folder
 recreated, its link may remain stale until an existing lookup or a manual refresh
 updates it. A changed or removed `hkrId` clears the stored identifier.
 
+Existing post-commit project notifications perform a ProjectWise lookup for updated
+projects with an `hkrId`. If the identifier changes, this lookup also updates the
+cache in the database; it does not write when the cached value is unchanged.
+Project saves use a conditional database expression to keep the identifier aligned
+with `hkrId`. If a saved project's row has been deleted and Django falls back from
+UPDATE to INSERT, that expression cannot be inserted and the save fails.
+
 Run the command during a quiet period and rerun it if projects change while it is
 running or it reports failures or conflicts. It is not a continuous synchronization
 job.
