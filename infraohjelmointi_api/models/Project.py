@@ -276,11 +276,8 @@ class Project(models.Model):
     def _strip_whitespaces(self, inputString: str) -> str:
         return "\n".join(" ".join(line.split()) for line in inputString.split("\n"))
 
-    @override
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        using = kwargs.get("using") or (args[2] if len(args) > 2 else None)
-        using = using or router.db_for_write(type(self), instance=self)
+    @staticmethod
+    def _normalize_update_fields(args, kwargs):
         update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
         if update_fields is not None:
             update_fields = frozenset(update_fields)
@@ -290,6 +287,14 @@ class Project(models.Model):
                 args = (*args[:3], update_fields, *args[4:])
             else:
                 kwargs["update_fields"] = update_fields
+        return args, kwargs, update_fields
+
+    @override
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        using = kwargs.get("using") or (args[2] if len(args) > 2 else None)
+        using = using or router.db_for_write(type(self), instance=self)
+        args, kwargs, update_fields = self._normalize_update_fields(args, kwargs)
         if (update_fields is None or "hkrId" in update_fields) and not self._state.adding:
             previous_id = self.pwInstanceId
             self.pwInstanceId = models.Case(
