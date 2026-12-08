@@ -1,6 +1,7 @@
 from datetime import date, timedelta, datetime
 import datetime as dt_module
 import logging
+import re
 from django_filters.rest_framework import DjangoFilterBackend
 import django_filters
 from infraohjelmointi_api.serializers import (
@@ -146,6 +147,18 @@ COORDINATOR_LIST_RELATIONS = (
     "projectLocation__parent__parent__coordinatorLocation",
 )
 PROJECT_LIST_PREFETCHES = ("favPersons", "hashTags", "otherPersons")
+
+# Map å, ä, ö to the characters right after "z" to get the Finnish alphabet order.
+_FINNISH_LETTER_ORDER = str.maketrans({"å": "{", "ä": "|", "ö": "}"})
+
+
+def _alphabetical_sort_key(name):
+    normalized = (name or "").strip().casefold().translate(_FINNISH_LETTER_ORDER)
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", normalized)
+        if part
+    )
 
 
 class ProjectViewSet(BaseViewSet):
@@ -667,7 +680,7 @@ class ProjectViewSet(BaseViewSet):
             Only the hashtag ids provided using this query param are allowed in response if provided.\n
             Usage: projects/search-results/?hashtag=<uuid>&hashtag=<uuid>
 
-            order : string [new | old | project | group | phase]
+            order : string [new | old | project | group | phase | alphabetical | alphabetical_desc]
 
             Orders the instances in response according to the query param.
             Usage: projects/search-results/?order=<string>
@@ -854,6 +867,12 @@ class ProjectViewSet(BaseViewSet):
                     projectClasses,
                     projectLocations,
                 )
+            )
+        elif order in ("alphabetical", "alphabetical_desc"):
+            combinedQuerysets = sorted(
+                chain(groups, projectClasses, projectLocations, queryset),
+                key=lambda obj: _alphabetical_sort_key(obj.name),
+                reverse=order == "alphabetical_desc",
             )
         else:
             return Response(
