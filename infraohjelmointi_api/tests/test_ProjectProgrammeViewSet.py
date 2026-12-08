@@ -6,11 +6,8 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-<<<<<<< HEAD
 from django.core.files.uploadedfile import SimpleUploadedFile
-=======
 from django.db import connection, transaction
->>>>>>> 17bf40b (feat: added project programme status and label to project info)
 from django.test import TestCase, override_settings
 from helusers.models import ADGroup
 from rest_framework import status
