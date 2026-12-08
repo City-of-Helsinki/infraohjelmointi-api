@@ -117,6 +117,32 @@ class ConstructionHandoverViewSetTestCase(TestCase):
         )
         self.user_5.ad_groups.add(self.construction_management_lead_group)
 
+    def test_create_and_update_validate_link_schemes(self):
+        self.client.force_authenticate(user=self.user_1)
+        response = self.client.post(
+            "/construction-handovers/",
+            {"project": str(self.project.id), "linkDesignDrawings": "javascript:alert(1)"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(ConstructionHandover.objects.filter(project=self.project).exists())
+        response = self.client.post(
+            "/construction-handovers/",
+            {"project": str(self.project.id), "linkDesignDrawings": "pw:document"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        handover = ConstructionHandover.objects.get(pk=response.data["id"])
+        self.client.force_authenticate(user=self.user_2)
+        response = self.client.patch(
+            f"/construction-handovers/{handover.id}/",
+            {"linkDesignDrawings": "data:text/html,test"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        handover.refresh_from_db()
+        self.assertEqual(handover.linkDesignDrawings, "pw:document")
+
     def test_get_serializer_class_by_action(self):
         viewset = ConstructionHandoverViewSet()
 

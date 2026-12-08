@@ -2,12 +2,17 @@ from rest_framework import serializers
 from django.db import transaction
 from infraohjelmointi_api.models import ConstructionHandover, ConstructionHandoverFinancing
 from infraohjelmointi_api.models.ConstructionHandoverFinancing import FinancingParty
+from infraohjelmointi_api.validators.LinkValidator import validate_link_value
 
 
 class ConstructionHandoverCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConstructionHandover
         fields = "__all__"
+        extra_kwargs = {
+            field: {"validators": [validate_link_value]}
+            for field in ("linkDesignDrawings", "linkCostAllocation", "linkContractBoundaries")
+        }
         read_only_fields = [
             "createdDate",
             "updatedDate",
