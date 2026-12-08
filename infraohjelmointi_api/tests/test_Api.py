@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 from infraohjelmointi_api.models import Project, ProjectClass, ProjectDistrict, ProjectFinancial, ProjectGroup, ProjectLocation, ProjectHashTag, TalpaAssetClass, TalpaProjectOpening, User
 from infraohjelmointi_api.serializers import ProjectClassSerializer, ProjectDistrictSerializer, ProjectGetSerializer, ProjectGroupSerializer, ProjectLocationSerializer, ProjectHashtagSerializer
 from infraohjelmointi_api.tests.helpers import CacheClearingMixin
+from infraohjelmointi_api.models import ProjectProgramme
 from infraohjelmointi_api.views import BaseViewSet
 from project.extensions.CustomTokenAuth import CustomTokenAuth
 
@@ -157,6 +158,37 @@ class ApiTestCase(CacheClearingMixin, TestCase):
 
         self.assertEqual(response_project.status_code, 200)
         self.assertIsNone(response_project.json()["holdingTime"])
+
+    def test_api_project_programme_summary_in_detail_and_lists(self):
+        setup_sync_client(self)
+        programme = ProjectProgramme.objects.create(
+            project=self.project, briefProjectProgramme=False
+        )
+
+        async def consume_stream(stream):
+            return b"".join([chunk async for chunk in stream])
+
+        for programme_status, expected, label in [
+            ("DRAFT", "IN_PROGRESS", "k\u00e4ynniss\u00e4"),
+            ("COMPLETE", "READY", "valmis"),
+        ]:
+            programme.status = programme_status
+            programme.save()
+            for url in [
+                f"/api/projects/{self.project_id}/",
+                "/api/projects/",
+                f"/api/projects/?class={self.class_id}",
+            ]:
+                with self.subTest(status=programme_status, url=url):
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    if response.streaming:
+                        projects = json.loads(async_to_sync(consume_stream)(response.streaming_content))
+                        data = next(project for project in projects if project["id"] == str(self.project_id))
+                    else:
+                        data = response.json()
+                    self.assertEqual(data["projectProgrammeStatus"], expected)
+                    self.assertEqual(data["projectProgrammeStatusLabel"], label)
 
     def test_api_GET_project_holding_time_is_null_when_zero(self):
         setup_sync_client(self)
