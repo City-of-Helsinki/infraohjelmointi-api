@@ -372,7 +372,7 @@ class TalpaModelsTestCase(TestCase):
 
     def test_talpa_project_opening_unit_choices(self):
         """Test unit field with valid choices for 2814E projects"""
-        for unit_value in ["Tontit", "Mao", "Geo"]:
+        for unit_value in ["Tontit", "Mao", "Geo", "Toiminnanohjaus", "Tilat"]:
             talpa_opening = TalpaProjectOpening.objects.create(
                 project=Project.objects.create(
                     name=f"Test Project {unit_value}",

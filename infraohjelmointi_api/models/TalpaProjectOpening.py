@@ -44,6 +44,8 @@ class TalpaProjectOpening(models.Model):
         ("Tontit", "Tontit - Plots"),
         ("Mao", "Mao - Land Use"),
         ("Geo", "Geo - Geotechnical"),
+        ("Toiminnanohjaus", "Toiminnanohjaus - Operations management"),
+        ("Tilat", "Tilat - Facilities"),
     ]
 
     READINESS_CHOICES = [
@@ -134,7 +136,7 @@ class TalpaProjectOpening(models.Model):
     
     unit = models.CharField(
         max_length=50, choices=UNIT_CHOICES, blank=True, null=True
-    )  # "Yksikkö" - REQUIRED for 2814E projects: Tontit, Mao, Geo
+    )  # "Yksikkö" - for 2814E projects: Tontit, Mao, Geo, Toiminnanohjaus, Tilat
     investmentProfile = models.CharField(
         max_length=50, blank=True, null=True
     )  # "Invest. profiili" - e.g., "Z12550" (2814I) or "Z12525" (2814E)
