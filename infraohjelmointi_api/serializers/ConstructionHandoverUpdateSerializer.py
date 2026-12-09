@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from infraohjelmointi_api.models import ConstructionHandover
+from infraohjelmointi_api.validators.LinkValidator import validate_link_value
 
 
 class ConstructionHandoverUpdateSerializer(serializers.ModelSerializer):
@@ -18,5 +19,9 @@ class ConstructionHandoverUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         fields = "__all__"
+        extra_kwargs = {
+            field: {"validators": [validate_link_value]}
+            for field in ("linkDesignDrawings", "linkCostAllocation", "linkContractBoundaries")
+        }
         read_only_fields = ["createdDate", "updatedDate", "createdBy", "updatedBy", "status"]
         model = ConstructionHandover

@@ -13,7 +13,8 @@ class ProjectProgrammeLink(models.Model):
     )
     objectId = models.UUIDField()
     sectionObject = GenericForeignKey("contentType", "objectId")
-    value = models.URLField(max_length=500, help_text="link URL-address")
+    value = models.CharField(max_length=500, help_text="link URL-address")
+    description = models.TextField(blank=True, default="")
     createdDate = models.DateTimeField(auto_now_add=True)
     updatedDate = models.DateTimeField(auto_now=True)
 

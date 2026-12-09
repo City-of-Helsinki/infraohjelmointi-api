@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from infraohjelmointi_api.utils.hierarchy_utils import get_self_and_descendant_ids
 import uuid
 
-
 def parse_name_from_email(email):
     """Return lowercase first and last names from a firstname.lastname email."""
     if not email or "@" not in email:
@@ -649,6 +648,11 @@ class BaseProjectAreaPermissions(permissions.BasePermission):
 
         return groupClassRelation.path.startswith("8 08")
 
+    def project_programme_belongs_to_808_main_class(self, obj):
+        project = getattr(obj, "project", None)
+        project_class = getattr(project, "projectClass", None)
+        return bool(project_class and (project_class.path or "").startswith("8 08"))
+
 class IsPlannerOfProjectAreas(BaseProjectAreaPermissions):
     def user_in_project_area_planner_group(self, request):
         if (
@@ -692,6 +696,11 @@ class IsPlannerOfProjectAreas(BaseProjectAreaPermissions):
             return False
         _type = obj._meta.model.__name__
 
+        if _type == "ProjectProgramme":
+            if request.method in permissions.SAFE_METHODS:
+                return True
+            return self.project_programme_belongs_to_808_main_class(obj)
+
         if view.action in [
             *DJANGO_BASE_READ_ONLY_ACTIONS,
             *DJANGO_BASE_UPDATE_ONLY_ACTIONS,
@@ -719,9 +728,12 @@ class IsPlannerOfProjectAreas(BaseProjectAreaPermissions):
                     return True
         return False
 
+ADMIN_AD_GROUP = "sg_kymp_sso_io_admin"
+
+
 class IsAdmin(permissions.BasePermission):
     def user_in_test_group(self, request):
-        if "sg_kymp_sso_io_admin" in request.user.ad_groups.all().values_list(
+        if ADMIN_AD_GROUP in request.user.ad_groups.all().values_list(
             "name", flat=True
         ):
             return True
@@ -761,6 +773,19 @@ class IsAdmin(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):
         _type = obj._meta.model.__name__
         return True
+
+
+class IsPersonalDataRetentionAdmin(permissions.BasePermission):
+    """
+    Admins only, for every HTTP method. IsAdmin is read-only, but confirming
+    a personal data removal is a write.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user.is_authenticated
+            and request.user.ad_groups.filter(name=ADMIN_AD_GROUP).exists()
+        )
 
 
 class IsClassProgrammer(permissions.BasePermission):

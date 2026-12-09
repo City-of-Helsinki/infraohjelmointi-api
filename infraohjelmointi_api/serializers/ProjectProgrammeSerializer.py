@@ -1,5 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
 from rest_framework import serializers
+from infraohjelmointi_api.validators.LinkValidator import validate_link_value
 from infraohjelmointi_api.validators.ProjectProgrammeValidator import (
     BASIC_INFO_REQUIRED_FIELDS,
     BRIEF_BASIC_INFO_REQUIRED_FIELDS,
@@ -67,6 +68,7 @@ class ProjectProgrammeLinkUpdateSerializer(serializers.ModelSerializer):
         model = ProjectProgrammeLink
         fields = "__all__"
         read_only_fields = ["createdDate", "updatedDate"]
+        extra_kwargs = {"value": {"validators": [validate_link_value]}}
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -83,9 +85,12 @@ class ProjectProgrammeLinkUpdateSerializer(serializers.ModelSerializer):
             model_class = content_type.model_class()
             if model_class is not None:
                 section_instance = model_class.objects.filter(pk=object_id).first()
+                programme = getattr(section_instance, "project_programme", None)
                 if (
                     section_instance
                     and (
+                        getattr(programme, "is_locked", False)
+                        or
                         getattr(section_instance, "is_locked", False)
                         or (
                             hasattr(section_instance, "status")
@@ -97,6 +102,18 @@ class ProjectProgrammeLinkUpdateSerializer(serializers.ModelSerializer):
                         {"detail": LOCKED_LINK_ERROR}, code=LOCKED_LINK_ERROR_CODE
                     )
 
+        return attrs
+
+
+class ProjectProgrammeSectionLinkSerializer(serializers.Serializer):
+    value = serializers.CharField(max_length=500, allow_blank=True, validators=[validate_link_value])
+    description = serializers.CharField(allow_blank=True, required=False, default="")
+
+    def validate(self, attrs):
+        if "value" not in attrs:
+            raise serializers.ValidationError({"value": "This field is required."})
+        if not attrs["value"] and attrs.get("description", ""):
+            raise serializers.ValidationError({"value": "A link is required for a description."})
         return attrs
 
 
@@ -120,7 +137,7 @@ def sync_section_links(instance, links):
     ).delete()
 
     cleaned_links = [
-        link.strip() for link in links if isinstance(link, str) and link.strip()
+        link for link in links if link["value"]
     ]
 
     if not cleaned_links:
@@ -131,7 +148,8 @@ def sync_section_links(instance, links):
             ProjectProgrammeLink(
                 contentType=content_type,
                 objectId=instance.id,
-                value=link,
+                value=link["value"],
+                description=link.get("description", ""),
             )
             for link in cleaned_links
         ]
@@ -219,7 +237,7 @@ class ProjectProgrammeBasicInfoUpdateSerializer(
     REQUIRED_IN_BRIEF_PROGRAMMES = set(BRIEF_BASIC_INFO_REQUIRED_FIELDS)
     REQUIRED_IN_COMPLETE_PROGRAMMES = set(EXTENDED_BASIC_INFO_REQUIRED_FIELDS)
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -285,7 +303,7 @@ class ProjectProgrammeDesignCriteriaUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -318,7 +336,7 @@ class ProjectProgrammeTrafficPlanningCriteriaUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -351,7 +369,7 @@ class ProjectProgrammeUrbanSpacingPlanningCriteriaUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -384,7 +402,7 @@ class ProjectProgrammeMaintenanceNeedsUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -417,7 +435,7 @@ class ProjectProgrammeInteractionAndRelatedProjectsUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
@@ -450,7 +468,7 @@ class ProjectProgrammeOtherAttachmentsUpdateSerializer(
     serializers.ModelSerializer,
 ):
     links = serializers.ListField(
-        child=serializers.URLField(allow_blank=True),
+        child=ProjectProgrammeSectionLinkSerializer(),
         required=False,
         write_only=True,
     )
