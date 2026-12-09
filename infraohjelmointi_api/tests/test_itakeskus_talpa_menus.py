@@ -11,7 +11,7 @@ from infraohjelmointi_api.serializers.TalpaProjectOpeningSerializer import (
 )
 
 menu_migration = importlib.import_module(
-    "infraohjelmointi_api.migrations.0129_add_itakeskus_talpa_menu_items"
+    "infraohjelmointi_api.migrations.0130_add_itakeskus_talpa_menu_items"
 )
 
 
