@@ -266,20 +266,24 @@ def remove_itakeskus_talpa_menu_items(apps, schema_editor):
         ).delete()
 
     for spec in LAJIT:
+        # Lajit 14-19 and 25 already exist in production. Forward uses
+        # get_or_create and does not record which priority rows it inserted,
+        # so reversing those would delete priorities the importer stored.
+        if not spec["owns_base"]:
+            continue
+
         variants = _code_variants(spec["number"])
         for letter, text in spec["priorities"]:
-            # Leave a priority that was already stored under a different name.
             project_type.objects.filter(
                 code__in=variants,
                 priority=letter,
                 name__in=_possible_names(variants, text),
             ).delete()
-        if spec["owns_base"]:
-            project_type.objects.filter(
-                code__in=variants,
-                priority__isnull=True,
-                name__in=_possible_names(variants, spec["base_name"]),
-            ).delete()
+        project_type.objects.filter(
+            code__in=variants,
+            priority__isnull=True,
+            name__in=_possible_names(variants, spec["base_name"]),
+        ).delete()
 
 
 class Migration(migrations.Migration):
