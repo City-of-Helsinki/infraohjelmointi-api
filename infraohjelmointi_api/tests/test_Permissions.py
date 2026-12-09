@@ -10,6 +10,7 @@ from infraohjelmointi_api.permissions import (
     IsPlanner,
     IsProjectManager,
     IsPlannerOfProjectAreas,
+    IsViewer,
     parse_name_from_email,
 )
 from infraohjelmointi_api.views import BaseViewSet
@@ -671,3 +672,63 @@ class RestrictedProgrammerPermissionsTestCase(TestCase):
         )
         self.assertIsNotNone(response)
         self.assertEqual(response.status_code, 403)
+
+
+class ViewerReportPermissionsTestCase(TestCase):
+    """IO-970: viewers can read the coordinator data used by their reports."""
+
+    REPORT_ACTIONS = [
+        "get_coordinator_classes",
+        "list_for_coordinator",
+        "get_groups_for_coordinator",
+        "get_projects_for_coordinator",
+    ]
+
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.permission = IsViewer()
+        self.viewer_users = []
+        for group_name in (
+            "sl_dyn_kymp_sso_io_katselijat",
+            "sg_kymp_sso_io_katselijat_muut",
+            "az_kymp_asgd_u_infraohjelmointi_ulkopuoliset",
+            "952da398-75b3-404a-b274-c8f351d7f5a7",
+        ):
+            group = ADGroup.objects.create(name=group_name, display_name=group_name)
+            user = User.objects.create_user(username=f"{group_name}@test.fi")
+            user.ad_groups.add(group)
+            self.viewer_users.append(user)
+
+    def _has_permission(self, user, method, action):
+        request = getattr(self.factory, method)("/coordinator/")
+        request.user = user
+        view = Mock()
+        view.action = action
+        return self.permission.has_permission(request, view)
+
+    def test_viewers_can_get_report_coordinator_actions(self):
+        for user in self.viewer_users:
+            for action in self.REPORT_ACTIONS:
+                with self.subTest(user=user.username, action=action):
+                    self.assertTrue(self._has_permission(user, "get", action))
+
+    def test_viewers_cannot_write_with_report_coordinator_actions(self):
+        user = self.viewer_users[0]
+        for method in ("post", "patch", "put", "delete"):
+            for action in self.REPORT_ACTIONS:
+                with self.subTest(method=method, action=action):
+                    self.assertFalse(self._has_permission(user, method, action))
+
+    def test_viewers_cannot_use_other_coordinator_actions(self):
+        user = self.viewer_users[0]
+        for method, action in (
+            ("get", "get_coordinator_projects"),
+            ("patch", "patch_coordinator_class_finances"),
+            ("patch", "patch_coordinator_location_finances"),
+        ):
+            with self.subTest(action=action):
+                self.assertFalse(self._has_permission(user, method, action))
+
+    def test_non_viewer_is_not_granted_by_is_viewer(self):
+        user = User.objects.create_user(username="nogroups@test.fi")
+        self.assertFalse(self._has_permission(user, "get", "get_coordinator_classes"))

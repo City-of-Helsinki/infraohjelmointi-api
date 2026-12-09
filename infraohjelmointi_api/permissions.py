@@ -358,6 +358,15 @@ PROJECT_PROGRAMME_POST_ACTIONS = [
 # that can view a project (including plain viewers and restricted programmers).
 PROJECT_HISTORY_GET_ACTIONS = ["get_project_history"]
 
+# IO-970: coordinator reads that viewers need for the strategy and coordination view reports.
+# view.action is the method name: list_for_coordinator is project-locations/coordinator/.
+VIEWER_REPORT_GET_ACTIONS = [
+    "get_coordinator_classes",
+    "list_for_coordinator",
+    "get_groups_for_coordinator",
+    "get_projects_for_coordinator",
+]
+
 LIST_OF_DENIED_FIELDS_FOR_PROJECT_MANAGER = [
     "finances",
     "name", #* Kohde/hanke Ei (No) # name
@@ -421,6 +430,7 @@ class IsViewer(permissions.BasePermission):
                 *SAP_COST_PLANNING_GET_ACTIONS,
                 *PROJECT_HISTORY_GET_ACTIONS,
                 *PROJECT_PROGRAMME_GET_ACTIONS,
+                *VIEWER_REPORT_GET_ACTIONS,
             ]
         ):
             return True
