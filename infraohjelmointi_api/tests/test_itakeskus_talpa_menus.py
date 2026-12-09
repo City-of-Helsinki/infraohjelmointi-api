@@ -103,6 +103,17 @@ class ItakeskusTalpaMenuTests(TestCase):
             priority = TalpaProjectType.objects.get(code=code, priority="A")
             self.assertEqual(priority.description, description)
 
+    def test_reverse_keeps_priorities_on_existing_lajit(self):
+        menu_migration.remove_itakeskus_talpa_menu_items(django_apps, None)
+
+        self.assertFalse(TalpaProjectType.objects.filter(code__in=["40", "41"]).exists())
+        self.assertFalse(
+            TalpaProjectNumberRange.objects.filter(budgetAccount="8 08 01 12").exists()
+        )
+        self.assertTrue(TalpaProjectType.objects.filter(code="16", priority="A").exists())
+        self.assertTrue(TalpaProjectType.objects.filter(code="25", priority="T").exists())
+        self.assertTrue(TalpaProjectType.objects.filter(code="14", priority=None).exists())
+
     def test_adding_the_menu_items_again_does_not_duplicate_them(self):
         before_ranges = TalpaProjectNumberRange.objects.count()
         before_types = TalpaProjectType.objects.count()
