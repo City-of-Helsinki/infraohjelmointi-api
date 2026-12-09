@@ -8,6 +8,7 @@ from infraohjelmointi_api.services.ProjectWiseService import (
     PWProjectResponseError,
     ProjectWiseService,
 )
+from infraohjelmointi_api.services.pw_folder_cache import cache_pw_folder_id, valid_pw_instance_id
 
 env = environ.Env()
 env.escape_proxy = True
@@ -115,10 +116,16 @@ def get_pw_folder_link_for_project(project: Project, pw_service=None):
     if pw_service is None:
         pw_service = ProjectWiseService()
     
+    project_id, hkr_id, previous_id = project.pk, project.hkrId, project.pwInstanceId
     try:
-        pwInstanceId = pw_service.get_project_from_pw(
-            id=project.hkrId
-        ).get("instanceId", None)
-        return env("PW_PROJECT_FOLDER_LINK").format(pwInstanceId)
-    except (PWProjectNotFoundError, PWProjectResponseError):
+        pw_project = pw_service.get_project_from_pw(id=hkr_id)
+        pw_instance_id = pw_project.get("instanceId")
+        if not valid_pw_instance_id(pw_instance_id):
+            return None
+        cache_pw_folder_id(project_id, hkr_id, previous_id, pw_project)
+        return env("PW_PROJECT_FOLDER_LINK").format(pw_instance_id)
+    except PWProjectNotFoundError:
+        cache_pw_folder_id(project_id, hkr_id, previous_id, None)
+        return None
+    except PWProjectResponseError:
         return None

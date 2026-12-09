@@ -191,6 +191,19 @@ class PWLinkConfirmationGuardTestCase(_ProjectFixtureMixin, TestCase):
         self.project_without_hkr.refresh_from_db()
         self.assertEqual(self.project_without_hkr.hkrId, 8080)
 
+    def test_bulk_update_clears_cached_folder_when_hkr_id_changes(self, mock_sync):
+        Project.objects.filter(pk=self.project_with_hkr.pk).update(pwInstanceId="old-folder")
+        with patch("infraohjelmointi_api.serializers.ProjectCreateSerializer.get_pw_folder_link_for_project", return_value=None):
+            response = self.client.patch(
+                "/projects/bulk-update/",
+                [{"id": str(self.project_with_hkr.id), "data": {"hkrId": 8080, "confirmedHkrId": 8080}}],
+                content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200, msg=response.content)
+        self.project_with_hkr.refresh_from_db()
+        self.assertEqual(self.project_with_hkr.hkrId, 8080)
+        self.assertEqual(self.project_with_hkr.pwInstanceId, "")
+
     def test_put_with_unconfirmed_hkr_id_is_refused(self, mock_sync):
         response = self.client.put(
             f"/projects/{self.project_without_hkr.id}/",
