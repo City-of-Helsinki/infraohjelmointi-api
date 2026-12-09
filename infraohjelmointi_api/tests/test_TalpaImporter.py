@@ -325,6 +325,10 @@ class TalpaImporterIntegrationTestCase(TestCase):
 
     def setUp(self):
         """Create a temporary Excel file"""
+        # Data migrations (e.g. 0130) seed number ranges; these tests count
+        # only what the importer writes, so start from an empty table.
+        TalpaProjectNumberRange.objects.all().delete()
+
         self.temp_dir = tempfile.mkdtemp()
         self.excel_path = os.path.join(self.temp_dir, "test_talpa_import.xlsx")
 

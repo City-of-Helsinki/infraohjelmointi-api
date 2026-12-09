@@ -12,6 +12,8 @@ class TalpaProjectNumberRange(models.Model):
         ("Tontit", "Tontit - Plots"),
         ("Mao", "Mao - Land Use"),
         ("Geo", "Geo - Geotechnical"),
+        ("Toiminnanohjaus", "Toiminnanohjaus - Operations management"),
+        ("Tilat", "Tilat - Facilities"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -35,7 +37,7 @@ class TalpaProjectNumberRange(models.Model):
     area = models.CharField(max_length=100, blank=True, null=True)  # Alue, e.g., "011 Keskusta"
     unit = models.CharField(
         max_length=50, choices=UNIT_CHOICES, blank=True, null=True
-    )  # For MAKE ranges: "Tontit", "Mao", "Geo"
+    )  # For MAKE ranges: "Tontit", "Mao", "Geo", "Toiminnanohjaus", "Tilat"
     contactPerson = models.CharField(max_length=200, blank=True, null=True)  # For MAKE ranges
     contactEmail = models.EmailField(blank=True, null=True)  # For MAKE ranges
     transferNote = models.TextField(blank=True, null=True)  # Siirtohuomautus for SAP ranges
