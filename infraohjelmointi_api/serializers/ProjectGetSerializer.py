@@ -119,6 +119,9 @@ class ProjectGetSerializer(DynamicFieldsModelSerializer, ProjectWithFinancesSeri
     projectWiseService = None
     currentYearsSapValues = serializers.SerializerMethodField(method_name="get_currentYearsSapValue")
     budgetOverrunReason = BudgetOverrunReasonSerializer(read_only=True)
+    constructionHandoverStatusLabel = serializers.CharField(
+        source="get_constructionHandoverStatus_display", read_only=True
+    )
 
     class Meta(BaseMeta):
         model = Project

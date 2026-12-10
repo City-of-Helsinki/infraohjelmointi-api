@@ -14,10 +14,11 @@ from infraohjelmointi_api.serializers import (
 from .services import ClassFinancialService, ProjectService, LocationFinancialService
 from .services.CacheService import CacheService
 from django.dispatch import receiver
-from django.db.models.signals import post_delete, pre_save
+from django.db.models.signals import post_delete, pre_delete, pre_save
 from django_eventstream import send_event
 from .models import ProjectFinancial, ProjectCategory
 from .models import (
+    ConstructionHandover,
     ConstructionHandoverAttachment,
     NoteImage,
     ProjectProgrammeAttachment,
@@ -25,6 +26,21 @@ from .models import (
 )
 
 logger = logging.getLogger("infraohjelmointi_api")
+
+
+@receiver(pre_delete, sender=ConstructionHandover)
+def lock_construction_handover_project(sender, instance, using, **kwargs):
+    project_id = (
+        sender.objects.using(using).select_for_update().filter(pk=instance.pk)
+        .values_list("project_id", flat=True).first()
+    )
+    instance._summary_project_id = project_id or instance.project_id
+    Project.objects.using(using).select_for_update().filter(pk=instance._summary_project_id).exists()
+
+
+@receiver(post_delete, sender=ConstructionHandover)
+def sync_deleted_construction_handover(sender, instance, using, **kwargs):
+    sender.sync_project_status(instance._summary_project_id, using)
 
 
 
