@@ -31,6 +31,11 @@ from overrides import override
 
 
 class Project(models.Model):
+    class HandoverStatus(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "ei aloitettu"
+        STARTED = "STARTED", "aloitettu"
+        READY = "READY", "valmis"
+
     def get_default_projectPriority():
         try:
             return ProjectPriority.objects.get(value__iexact="medium")
@@ -114,6 +119,12 @@ class Project(models.Model):
         Person, related_name="favourite", blank=True
     )
     programmed = models.BooleanField(default=False)
+    constructionHandoverStatus = models.CharField(
+        max_length=20,
+        choices=HandoverStatus.choices,
+        default=HandoverStatus.NOT_STARTED,
+        editable=False,
+    )
     phaseDetail = models.ForeignKey(
         ProjectPhaseDetail, on_delete=models.DO_NOTHING, null=True, blank=True
     )
@@ -277,8 +288,20 @@ class Project(models.Model):
         return "\n".join(" ".join(line.split()) for line in inputString.split("\n"))
 
     def save(self, **kwargs):
-        self.full_clean()
         using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            if not self._state.adding:
+                stored_status = (
+                    type(self).objects.using(using).select_for_update()
+                    .filter(pk=self.pk)
+                    .values_list("constructionHandoverStatus", flat=True).first()
+                )
+                if stored_status is not None:
+                    self.constructionHandoverStatus = stored_status
+            self._save_project(using, **kwargs)
+
+    def _save_project(self, db_alias, **kwargs):
+        self.full_clean()
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = frozenset(update_fields)
@@ -294,9 +317,9 @@ class Project(models.Model):
                 output_field=models.CharField(max_length=256),
             )
             try:
-                with transaction.atomic(using=using):
+                with transaction.atomic(using=db_alias):
                     super(Project, self).save(**kwargs)
-                    self.refresh_from_db(using=using, fields=["pwInstanceId"])
+                    self.refresh_from_db(using=db_alias, fields=["pwInstanceId"])
             except Exception:
                 self.pwInstanceId = previous_id
                 raise
