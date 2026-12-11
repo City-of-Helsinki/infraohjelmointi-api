@@ -7,7 +7,7 @@ from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import serializers
 from infraohjelmointi_api.models import (
-    Project, ProjectFinancial, TalpaProjectOpening
+    ConstructionHandover, Project, ProjectFinancial, TalpaProjectOpening
 )
 from infraohjelmointi_api.serializers import (
     ProjectGetSerializer, ProjectFinancialSerializer
@@ -76,7 +76,9 @@ class ApiProjectsViewSet(BaseViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         if self.action == "retrieve":
-            return queryset.select_related("talpaProjectOpening__assetClass")
+            return queryset.select_related("talpaProjectOpening__assetClass").prefetch_related(
+                "constructionhandover_set"
+            )
         return queryset
 
     @swagger_auto_schema(
@@ -128,6 +130,10 @@ class ApiProjectsViewSet(BaseViewSet):
         else:
             queryset = Project.objects.select_related("projectProgramme")
         queryset = queryset.prefetch_related(
+            Prefetch(
+                "constructionhandover_set",
+                queryset=ConstructionHandover.objects.only("id", "project_id", "status", "createdDate"),
+            ),
             Prefetch(
                 "talpaProjectOpening",
                 queryset=TalpaProjectOpening.objects.select_related("assetClass").only(

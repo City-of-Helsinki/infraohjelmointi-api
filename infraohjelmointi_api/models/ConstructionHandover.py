@@ -1,7 +1,6 @@
 import uuid
-from django.db import models, router, transaction
+from django.db import models
 from .HistoricalModel import HistoricalModel
-from .Project import Project
 
 
 class ConstructionHandover(HistoricalModel):
@@ -65,41 +64,6 @@ class ConstructionHandover(HistoricalModel):
         "constructionProjectManager", "previousProjectPhase", "previousProjectPhaseDetail",
         "staraProcurementReason"
     ]
-
-    @classmethod
-    def sync_project_status(cls, project_id, using):
-        handovers = cls.objects.using(using).filter(project_id=project_id)
-        active = handovers.exclude(status="MOVED_TO_CONSTRUCTION_PREPARATION").order_by(
-            "-createdDate", "-pk"
-        ).values_list("status", flat=True).first()
-        if active in ("DRAFT", "SUBMITTED_TO_PROGRAMMER"):
-            summary = Project.HandoverStatus.STARTED
-        elif active or handovers.exists():
-            summary = Project.HandoverStatus.READY
-        else:
-            summary = Project.HandoverStatus.NOT_STARTED
-        Project.objects.using(using).filter(pk=project_id).update(
-            constructionHandoverStatus=summary
-        )
-
-    def save(self, *args, **kwargs):
-        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
-        with transaction.atomic(using=using):
-            project_ids = {self.project_id}
-            if not self._state.adding:
-                previous_project_id = (
-                    type(self).objects.using(using).select_for_update()
-                    .filter(pk=self.pk).values_list("project_id", flat=True).first()
-                )
-                if previous_project_id:
-                    project_ids.add(previous_project_id)
-            list(
-                Project.objects.using(using).select_for_update()
-                .filter(pk__in=project_ids).order_by("pk").values_list("pk", flat=True)
-            )
-            super().save(*args, **kwargs)
-            for project_id in project_ids:
-                self.sync_project_status(project_id, using)
 
     @property
     def _history_user(self):
