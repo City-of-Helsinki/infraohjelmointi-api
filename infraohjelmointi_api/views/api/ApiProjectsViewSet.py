@@ -50,6 +50,7 @@ class ApiProjectsViewSet(BaseViewSet):
     queryset = (
         Project.objects.all()
         .select_related(
+            "projectProgramme",
             "projectClass",
             "projectLocation",
             "lock",
@@ -117,7 +118,7 @@ class ApiProjectsViewSet(BaseViewSet):
             except Exception:
                 return StreamingHttpResponse(json.dumps({"error":"Invalid UUID"}),status=400, content_type = "application/json")
         else:
-            queryset = Project.objects.all()
+            queryset = Project.objects.select_related("projectProgramme")
         queryset = queryset.prefetch_related(
             Prefetch(
                 "talpaProjectOpening",

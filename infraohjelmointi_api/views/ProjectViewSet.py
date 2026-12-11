@@ -113,6 +113,7 @@ class ProjectFilter(django_filters.FilterSet):
 
 # Relations ProjectGetSerializer renders, loaded with the project rows.
 PROJECT_LIST_RELATIONS = (
+    "projectProgramme",
     "projectClass",
     "projectLocation",
     "lock",

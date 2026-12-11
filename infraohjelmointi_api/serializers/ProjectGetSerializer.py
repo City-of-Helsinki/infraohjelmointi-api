@@ -119,12 +119,28 @@ class ProjectGetSerializer(DynamicFieldsModelSerializer, ProjectWithFinancesSeri
     projectWiseService = None
     currentYearsSapValues = serializers.SerializerMethodField(method_name="get_currentYearsSapValue")
     budgetOverrunReason = BudgetOverrunReasonSerializer(read_only=True)
-    projectProgrammeStatusLabel = serializers.CharField(
-        source="get_projectProgrammeStatus_display", read_only=True
-    )
+    projectProgrammeStatus = serializers.SerializerMethodField()
+    projectProgrammeStatusLabel = serializers.SerializerMethodField()
 
     class Meta(BaseMeta):
         model = Project
+
+    def get_projectProgrammeStatus(self, project):
+        programme = getattr(project, "projectProgramme", None)
+        if programme is None:
+            return "NOT_STARTED"
+        if programme.status == "COMPLETE":
+            return "READY"
+        if programme.briefProjectProgramme is False:
+            return "IN_PROGRESS"
+        return "NOT_STARTED"
+
+    def get_projectProgrammeStatusLabel(self, project):
+        return {
+            "NOT_STARTED": "ei aloitettu",
+            "IN_PROGRESS": "aloitettu",
+            "READY": "valmis",
+        }[self.get_projectProgrammeStatus(project)]
 
     def get_spent_budget(self, project: Project):
         # this data should come from SAP, but since we don't have the connection yet

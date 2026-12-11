@@ -169,7 +169,7 @@ class ApiTestCase(CacheClearingMixin, TestCase):
             return b"".join([chunk async for chunk in stream])
 
         for programme_status, expected, label in [
-            ("DRAFT", "IN_PROGRESS", "k\u00e4ynniss\u00e4"),
+            ("DRAFT", "IN_PROGRESS", "aloitettu"),
             ("COMPLETE", "READY", "valmis"),
         ]:
             programme.status = programme_status

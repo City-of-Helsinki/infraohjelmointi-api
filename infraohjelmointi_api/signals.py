@@ -20,19 +20,11 @@ from .models import ProjectFinancial, ProjectCategory
 from .models import (
     ConstructionHandoverAttachment,
     NoteImage,
-    ProjectProgramme,
     ProjectProgrammeAttachment,
     ProjectProgrammeLocationMap,
 )
 
 logger = logging.getLogger("infraohjelmointi_api")
-
-
-@receiver(post_delete, sender=ProjectProgramme)
-def reset_project_programme_status(sender, instance, using, **kwargs):
-    Project.objects.using(using).filter(pk=instance.project_id).update(
-        projectProgrammeStatus=Project.ProgrammeStatus.NOT_STARTED
-    )
 
 
 def on_transaction_commit(func):

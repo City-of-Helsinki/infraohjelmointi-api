@@ -1,14 +1,13 @@
-import importlib
 import uuid
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection, transaction
-from django.test import TestCase, override_settings
+from django.db import transaction
+from django.test import SimpleTestCase, TestCase, override_settings
 from helusers.models import ADGroup
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -40,6 +39,24 @@ from infraohjelmointi_api.views.BaseViewSet import BaseViewSet
 from infraohjelmointi_api.validators.ProjectProgrammeValidator import get_required_section_fields
 
 User = get_user_model()
+
+
+class ProjectProgrammeSummarySerializerTestCase(SimpleTestCase):
+    def test_summary_from_programme_state(self):
+        serializer = ProjectGetSerializer()
+        for programme, expected, label in (
+            (None, "NOT_STARTED", "ei aloitettu"),
+            (SimpleNamespace(status="DRAFT", briefProjectProgramme=True), "NOT_STARTED", "ei aloitettu"),
+            (SimpleNamespace(status="DRAFT", briefProjectProgramme=None), "NOT_STARTED", "ei aloitettu"),
+            (SimpleNamespace(status="DRAFT", briefProjectProgramme=False), "IN_PROGRESS", "aloitettu"),
+            (SimpleNamespace(status="COMPLETE", briefProjectProgramme=True), "READY", "valmis"),
+            (SimpleNamespace(status="COMPLETE", briefProjectProgramme=False), "READY", "valmis"),
+            (SimpleNamespace(status="COMPLETE", briefProjectProgramme=None), "READY", "valmis"),
+        ):
+            with self.subTest(programme=programme):
+                project = SimpleNamespace(projectProgramme=programme)
+                self.assertEqual(serializer.get_projectProgrammeStatus(project), expected)
+                self.assertEqual(serializer.get_projectProgrammeStatusLabel(project), label)
 
 
 def add_location_map(programme):
@@ -135,9 +152,16 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             "estimatedCosts": "100000",
         }
 
+    def _project_summary(self, project=None):
+        project = Project.objects.select_related("projectProgramme").get(
+            pk=(project or self.project).pk
+        )
+        return ProjectGetSerializer(
+            project, fields=("projectProgrammeStatus", "projectProgrammeStatusLabel")
+        ).data
+
     def test_project_programme_summary_status_mapping(self):
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "NOT_STARTED")
         for is_brief, programme_status, expected in [
             (True, "DRAFT", "NOT_STARTED"),
             (None, "DRAFT", "NOT_STARTED"),
@@ -150,27 +174,22 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                 programme = self._create_project_programme(
                     briefProjectProgramme=is_brief, status=programme_status
                 )
-                self.project.refresh_from_db()
-                self.assertEqual(self.project.projectProgrammeStatus, expected)
+                self.assertEqual(self._project_summary()["projectProgrammeStatus"], expected)
                 programme.delete()
-                self.project.refresh_from_db()
-                self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
+                self.assertEqual(self._project_summary()["projectProgrammeStatus"], "NOT_STARTED")
 
     def test_project_programme_summary_survives_stale_project_save(self):
         self._create_project_programme(briefProjectProgramme=False)
         self.project.name = "Updated project name"
         self.project.save()
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "IN_PROGRESS")
 
     def test_project_programme_summary_follows_admin_reassignment(self):
         programme = self._create_project_programme(briefProjectProgramme=False)
         programme.project = self.second_project
         programme.save()
-        self.project.refresh_from_db()
-        self.second_project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
-        self.assertEqual(self.second_project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "NOT_STARTED")
+        self.assertEqual(self._project_summary(self.second_project)["projectProgrammeStatus"], "IN_PROGRESS")
 
     def test_project_programme_summary_in_internal_project_responses(self):
         self._create_project_programme(briefProjectProgramme=False)
@@ -183,61 +202,18 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     data = next(project for project in data["results"]
                                 if project["id"] == str(self.project.pk))
                 self.assertEqual(data["projectProgrammeStatus"], "IN_PROGRESS")
-                self.assertEqual(data["projectProgrammeStatusLabel"], "k\u00e4ynniss\u00e4")
+                self.assertEqual(data["projectProgrammeStatusLabel"], "aloitettu")
 
     def test_project_programme_summary_uses_persisted_partial_update(self):
         programme = self._create_project_programme(briefProjectProgramme=False)
         programme.status = "COMPLETE"
         programme.save(update_fields=["updatedDate"])
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "IN_PROGRESS")
 
     def test_queryset_delete_resets_project_programme_summary(self):
         programme = self._create_project_programme(briefProjectProgramme=False)
         ProjectProgramme.objects.filter(pk=programme.pk).delete()
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
-
-    def test_project_programme_summary_backfill(self):
-        expected_statuses = {self.second_project.pk: "NOT_STARTED"}
-        for is_brief, programme_status, expected in [
-            (True, "DRAFT", "NOT_STARTED"),
-            (None, "DRAFT", "NOT_STARTED"),
-            (False, "DRAFT", "IN_PROGRESS"),
-            (True, "COMPLETE", "READY"),
-            (False, "COMPLETE", "READY"),
-            (None, "COMPLETE", "READY"),
-        ]:
-            project = Project.objects.create(name="Backfill project", description="Test")
-            self._create_project_programme(
-                project=project, briefProjectProgramme=is_brief, status=programme_status
-            )
-            expected_statuses[project.pk] = expected
-        Project.objects.filter(pk__in=expected_statuses).update(
-            projectProgrammeStatus="IN_PROGRESS"
-        )
-        migration = importlib.import_module(
-            "infraohjelmointi_api.migrations.0129_project_projectprogrammestatus"
-        )
-        for iteration in range(2):
-            with self.subTest(iteration=iteration):
-                migration.backfill_project_programme_status(apps, connection.schema_editor())
-                self.assertEqual(
-                    dict(Project.objects.filter(pk__in=expected_statuses).values_list(
-                        "pk", "projectProgrammeStatus"
-                    )),
-                    expected_statuses,
-                )
-
-    def test_project_programme_summary_and_save_are_atomic(self):
-        with patch.object(
-            ProjectProgramme, "sync_project_status", side_effect=RuntimeError("Sync failed")
-        ):
-            with self.assertRaisesMessage(RuntimeError, "Sync failed"):
-                self._create_project_programme(briefProjectProgramme=False)
-        self.assertFalse(ProjectProgramme.objects.filter(project=self.project).exists())
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "NOT_STARTED")
 
     def test_project_programme_summary_rolls_back_with_deletion(self):
         programme = self._create_project_programme(briefProjectProgramme=False)
@@ -245,8 +221,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             with transaction.atomic():
                 programme.delete()
                 raise RuntimeError("Rollback")
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "IN_PROGRESS")
         self.assertTrue(ProjectProgramme.objects.filter(project=self.project).exists())
 
     def test_project_programme_summary_is_read_only(self):
@@ -256,25 +231,33 @@ class ProjectProgrammeViewSetTestCase(TestCase):
             partial=True,
         )
         self.assertTrue(serializer.is_valid(), serializer.errors)
-        self.assertTrue(serializer.fields["projectProgrammeStatus"].read_only)
         self.assertNotIn("projectProgrammeStatus", serializer.validated_data)
         self.assertNotIn("projectProgrammeStatusLabel", serializer.validated_data)
-        self.project.projectProgrammeStatus = "READY"
-        self.project.save()
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
+        self.assertNotIn("projectProgrammeStatus", serializer.fields)
+        self.assertTrue(ProjectGetSerializer().fields["projectProgrammeStatus"].read_only)
 
     def test_project_programme_summary_serialization_needs_no_related_query(self):
         self._create_project_programme(briefProjectProgramme=False)
-        self.project.refresh_from_db()
+        project = Project.objects.select_related("projectProgramme").get(pk=self.project.pk)
         with self.assertNumQueries(0):
             data = ProjectGetSerializer(
-                self.project, fields=("projectProgrammeStatus", "projectProgrammeStatusLabel")
+            project, fields=("projectProgrammeStatus", "projectProgrammeStatusLabel")
             ).data
         self.assertEqual(data, {
             "projectProgrammeStatus": "IN_PROGRESS",
-            "projectProgrammeStatusLabel": "k\u00e4ynniss\u00e4",
+            "projectProgrammeStatusLabel": "aloitettu",
         })
+
+    def test_project_list_serialization_joins_programmes(self):
+        self._create_project_programme(briefProjectProgramme=False)
+        projects = Project.objects.filter(pk__in=[self.project.pk, self.second_project.pk]).select_related(
+            "projectProgramme"
+        )
+        with self.assertNumQueries(1):
+            data = ProjectGetSerializer(
+                projects, many=True, fields=("projectProgrammeStatus", "projectProgrammeStatusLabel")
+            ).data
+        self.assertEqual({item["projectProgrammeStatus"] for item in data}, {"IN_PROGRESS", "NOT_STARTED"})
 
     def test_project_programme_summary_follows_completion_and_reopening(self):
         for is_brief, reopened_status in [(True, "NOT_STARTED"), (False, "IN_PROGRESS")]:
@@ -286,15 +269,13 @@ class ProjectProgrammeViewSetTestCase(TestCase):
                     {"to": "COMPLETE"}, format="json",
                 )
                 self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-                self.project.refresh_from_db()
-                self.assertEqual(self.project.projectProgrammeStatus, "READY")
+                self.assertEqual(self._project_summary()["projectProgrammeStatus"], "READY")
                 response = self.client.post(
                     f"/project-programmes/{programme.id}/transitions/",
                     {"to": "DRAFT"}, format="json",
                 )
                 self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-                self.project.refresh_from_db()
-                self.assertEqual(self.project.projectProgrammeStatus, reopened_status)
+                self.assertEqual(self._project_summary()["projectProgrammeStatus"], reopened_status)
                 programme.delete()
 
     def _create_section_with_link(self, programme, relation_name):
@@ -768,15 +749,13 @@ class ProjectProgrammeViewSetTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         programme.refresh_from_db()
         self.assertFalse(programme.briefProjectProgramme)
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "IN_PROGRESS")
 
         response = self.client.post(
             f"/project-programmes/{programme.id}/switch-type/", {}, format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "NOT_STARTED")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "NOT_STARTED")
 
     def test_switch_type_treats_null_as_brief_project_programme(self):
         programme = self._create_project_programme(briefProjectProgramme=None)
@@ -807,8 +786,7 @@ class ProjectProgrammeViewSetTestCase(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("briefProjectProgramme", response.data)
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.projectProgrammeStatus, "IN_PROGRESS")
+        self.assertEqual(self._project_summary()["projectProgrammeStatus"], "IN_PROGRESS")
 
     def test_switch_type_rejects_when_project_programme_is_complete(self):
         programme = self._create_project_programme(
