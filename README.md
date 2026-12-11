@@ -252,14 +252,14 @@ two read-only fields:
 ```json
 {
   "projectProgrammeStatus": "IN_PROGRESS",
-  "projectProgrammeStatusLabel": "käynnissä"
+  "projectProgrammeStatusLabel": "aloitettu"
 }
 ```
 
 | Programme state                           | projectProgrammeStatus | projectProgrammeStatusLabel |
 | ----------------------------------------- | ---------------------- | --------------------------- |
 | No programme, or a brief draft            | `NOT_STARTED`          | ei aloitettu                |
-| Complete (extensive) programme in `DRAFT` | `IN_PROGRESS`          | käynnissä                   |
+| Complete (extensive) programme in `DRAFT` | `IN_PROGRESS`          | aloitettu                   |
 | Either programme type marked `COMPLETE`   | `READY`                | valmis                      |
 
 Reporting integrations should use the stable status code for logic and the label
@@ -270,16 +270,9 @@ draft back to brief or deleting the programme also changes it to `NOT_STARTED`.
 A legacy null `briefProjectProgramme` value is treated as brief. Completing an
 individual section does not mark the project programme ready.
 
-Migration `0129_project_projectprogrammestatus` adds the stored project field and
-backfills existing projects. Normal programme model saves synchronize the summary
-in the same transaction, including admin and script saves. Deletion signals also
-cover queryset deletions. Project forms and API clients cannot set this field.
-
-Bulk programme writes (`QuerySet.update`, `bulk_create`, and `bulk_update`) bypass
-model save hooks. Scripts changing programme status or type must use model saves,
-or explicitly call `ProjectProgramme.sync_project_status(project_id, using)` in
-the same transaction while holding the affected project row locks. Do not write
-the derived project field directly.
+The summary is calculated from the current programme when the project is
+serialized. No additional project database column is used, and API clients
+cannot set the summary fields.
 
 ## Managing project packages
 
