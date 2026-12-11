@@ -28,6 +28,7 @@ from infraohjelmointi_api.serializers import (
 )
 from infraohjelmointi_api.views.BaseViewSet import BaseViewSet
 from infraohjelmointi_api.views.ConstructionHandoverViewSet import ConstructionHandoverViewSet
+from infraohjelmointi_api.serializers.ProjectGetSerializer import ProjectGetSerializer
 
 User = get_user_model()
 
@@ -553,7 +554,7 @@ class ConstructionHandoverViewSetTestCase(TestCase):
         handover.refresh_from_db()
         self.project.refresh_from_db()
         self.assertEqual(handover.status, "SUBMITTED_TO_CONSTRUCTION")
-        self.assertEqual(self.project.constructionHandoverStatus, "READY")
+        self.assertEqual(ProjectGetSerializer(self.project).data["constructionHandoverStatus"], "READY")
 
     def test_transitions_denies_submitted_to_construction_for_non_programmer(self):
         self.client.force_authenticate(user=self.user_1)
@@ -1035,7 +1036,7 @@ class ConstructionHandoverViewSetTestCase(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(handover.status, "PROJECT_MANAGER_NAMED")
         self.assertEqual(handover.constructionProjectManager_id, self.person_planning.id)
-        self.assertEqual(self.project.constructionHandoverStatus, "READY")
+        self.assertEqual(ProjectGetSerializer(self.project).data["constructionHandoverStatus"], "READY")
 
     def test_partial_update_does_not_auto_transition_to_project_manager_named_when_only_procurement_method_is_updated(self):
         self.client.force_authenticate(user=self.user_5)

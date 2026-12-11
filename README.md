@@ -250,11 +250,11 @@ Internal project GET responses and external `GET /api/projects/`,
 read-only fields `constructionHandoverStatus` and `constructionHandoverStatusLabel`.
 Use the stable code for reporting logic and the Finnish label for display.
 
-| Handover state | Code | Label |
-| --- | --- | --- |
-| No handover | `NOT_STARTED` | ei aloitettu |
-| `DRAFT` or `SUBMITTED_TO_PROGRAMMER` | `STARTED` | aloitettu |
-| `SUBMITTED_TO_CONSTRUCTION`, `PROJECT_MANAGER_NAMED`, or `MOVED_TO_CONSTRUCTION_PREPARATION` | `READY` | valmis |
+| Handover state                                                                               | Code          | Label        |
+| -------------------------------------------------------------------------------------------- | ------------- | ------------ |
+| No handover                                                                                  | `NOT_STARTED` | ei aloitettu |
+| `DRAFT` or `SUBMITTED_TO_PROGRAMMER`                                                         | `STARTED`     | aloitettu    |
+| `SUBMITTED_TO_CONSTRUCTION`, `PROJECT_MANAGER_NAMED`, or `MOVED_TO_CONSTRUCTION_PREPARATION` | `READY`       | valmis       |
 
 The current active handover takes precedence over earlier handovers moved to
 construction preparation. If no active handover exists, an earlier completed
@@ -262,12 +262,8 @@ handover yields `READY`. Returning a handover to draft can change the summary
 back to `STARTED`. If multiple active handovers exist, the newest by creation
 date and ID is used.
 
-The summary is synchronized transactionally on normal handover saves and
-deletes, and existing projects are backfilled by migration. Bulk writes such as
-`QuerySet.update`, `bulk_create`, and `bulk_update` bypass model save hooks.
-Scripts using them must lock the affected project rows and call
-`ConstructionHandover.sync_project_status(project_id, using)` in the same
-transaction. Do not write the derived project field directly.
+The summary is calculated from the current handover data when the project is
+serialized.
 
 ## Managing project packages
 
