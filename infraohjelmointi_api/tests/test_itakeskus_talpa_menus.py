@@ -28,9 +28,11 @@ class ItakeskusTalpaMenuTests(TestCase):
             {"Tontit", "Mao", "Geo", "Toiminnanohjaus", "Tilat"},
         )
         self.assertEqual(by_unit["Tontit"].rangeStart, "2814E60051")
-        self.assertEqual(by_unit["Tontit"].rangeEnd, "2814E60699")
-        self.assertEqual(by_unit["Mao"].rangeEnd, "2814E60199")
-        self.assertEqual(by_unit["Geo"].rangeStart, "2814E60200")
+        self.assertEqual(by_unit["Tontit"].rangeEnd, "2814E60199")
+        self.assertEqual(by_unit["Mao"].rangeStart, "2814E60200")
+        self.assertEqual(by_unit["Mao"].rangeEnd, "2814E60299")
+        self.assertEqual(by_unit["Geo"].rangeStart, "2814E60300")
+        self.assertEqual(by_unit["Geo"].rangeEnd, "2814E60699")
         self.assertEqual(by_unit["Toiminnanohjaus"].rangeStart, "2814E60700")
         self.assertEqual(by_unit["Tilat"].rangeEnd, "2814E60999")
         self.assertTrue(

@@ -11,10 +11,9 @@ UNIT_CHOICES = [
     ("Tilat", "Tilat - Facilities"),
 ]
 
-# IO-977 listed the street range as 2814I21801-2814I21800. That end is the
-# number immediately before the parks range 2814I21801-2814I21900, and the
-# parks block is 100 numbers wide, so the street block is the preceding
-# 2814I21701-2814I21800.
+# The IO-977 description listed the street range as 2814I21801-2814I21800 and
+# overlapping Tontit/Mao/Geo ranges; the ticket comment of 2026-12-15 confirmed
+# the values used here (streets 2814I21701-2814I21800, non-overlapping units).
 NUMBER_RANGES = [
     {
         "projectTypePrefix": "2814E",
@@ -23,17 +22,6 @@ NUMBER_RANGES = [
         "area": "Itäkeskus esirakentaminen",
         "groupLabel": "8 08 01 12 Itäkeskus esirakentaminen",
         "unit": "Tontit",
-        "rangeStart": "2814E60051",
-        "rangeEnd": "2814E60699",
-        "majorDistrictName": None,
-    },
-    {
-        "projectTypePrefix": "2814E",
-        "budgetAccount": "8 08 01 12",
-        "budgetAccountNumber": "8080112",
-        "area": "Itäkeskus esirakentaminen",
-        "groupLabel": "8 08 01 12 Itäkeskus esirakentaminen",
-        "unit": "Mao",
         "rangeStart": "2814E60051",
         "rangeEnd": "2814E60199",
         "majorDistrictName": None,
@@ -44,9 +32,20 @@ NUMBER_RANGES = [
         "budgetAccountNumber": "8080112",
         "area": "Itäkeskus esirakentaminen",
         "groupLabel": "8 08 01 12 Itäkeskus esirakentaminen",
-        "unit": "Geo",
+        "unit": "Mao",
         "rangeStart": "2814E60200",
         "rangeEnd": "2814E60299",
+        "majorDistrictName": None,
+    },
+    {
+        "projectTypePrefix": "2814E",
+        "budgetAccount": "8 08 01 12",
+        "budgetAccountNumber": "8080112",
+        "area": "Itäkeskus esirakentaminen",
+        "groupLabel": "8 08 01 12 Itäkeskus esirakentaminen",
+        "unit": "Geo",
+        "rangeStart": "2814E60300",
+        "rangeEnd": "2814E60699",
         "majorDistrictName": None,
     },
     {
