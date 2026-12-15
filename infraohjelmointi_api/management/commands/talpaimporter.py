@@ -968,9 +968,9 @@ class Command(BaseCommand):
                              category = "Kaupunkiuudistusalueet"
                         elif laji_code in ['29', '30', '31', '32']:
                              category = "Suuret Liikennehankkeet"
-                        elif laji_code in ['34', '35', '36']:
+                        elif laji_code in ['34', '35', '36', '41']:
                              category = "Projektialueiden Kadut"
-                        elif laji_code in ['37', '38', '39']:
+                        elif laji_code in ['37', '38', '39', '40']:
                              category = "Projektialueiden Puistot"
 
                 if laji_code:
