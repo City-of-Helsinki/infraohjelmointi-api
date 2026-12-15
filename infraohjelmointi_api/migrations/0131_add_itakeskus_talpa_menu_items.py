@@ -288,7 +288,7 @@ def remove_itakeskus_talpa_menu_items(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("infraohjelmointi_api", "0129_projectprogrammelink_description"),
+        ("infraohjelmointi_api", "0130_project_pwinstanceid"),
     ]
 
     operations = [
