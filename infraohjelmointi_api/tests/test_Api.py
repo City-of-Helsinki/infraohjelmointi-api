@@ -13,7 +13,7 @@ from django.urls import reverse
 from overrides import override
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
-from infraohjelmointi_api.models import Project, ProjectClass, ProjectDistrict, ProjectFinancial, ProjectGroup, ProjectLocation, ProjectHashTag, TalpaAssetClass, TalpaProjectOpening, User
+from infraohjelmointi_api.models import ConstructionHandover, Project, ProjectClass, ProjectDistrict, ProjectFinancial, ProjectGroup, ProjectLocation, ProjectHashTag, TalpaAssetClass, TalpaProjectOpening, User
 from infraohjelmointi_api.serializers import ProjectClassSerializer, ProjectDistrictSerializer, ProjectGetSerializer, ProjectGroupSerializer, ProjectLocationSerializer, ProjectHashtagSerializer
 from infraohjelmointi_api.tests.helpers import CacheClearingMixin
 from infraohjelmointi_api.views import BaseViewSet
@@ -154,6 +154,24 @@ class ApiTestCase(CacheClearingMixin, TestCase):
 
         project_data = ProjectGetSerializer(Project.objects.get(id=self.project_id)).data
         self.assertEqual(response_project.json()["id"], project_data["id"])
+
+    def test_api_project_handover_summary_in_detail_and_lists(self):
+        setup_sync_client(self)
+        ConstructionHandover.objects.create(project=self.project, status="DRAFT")
+
+        async def consume_stream(stream):
+            return b"".join([chunk async for chunk in stream])
+
+        detail = self.client.get(f"/api/projects/{self.project_id}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["constructionHandoverStatus"], "STARTED")
+        self.assertEqual(detail.json()["constructionHandoverStatusLabel"], "aloitettu")
+        for path in ("/api/projects/", f"/api/projects/?class={self.class_id}"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            projects = json.loads(async_to_sync(consume_stream)(response.streaming_content))
+            self.assertEqual(projects[0]["constructionHandoverStatus"], "STARTED")
+            self.assertEqual(projects[0]["constructionHandoverStatusLabel"], "aloitettu")
 
     def test_api_GET_project_holding_time_is_null_when_unavailable(self):
         setup_sync_client(self)

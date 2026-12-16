@@ -243,6 +243,28 @@ Delete API token:
 python manage.py generatetoken --name ExistingAPITokenName --deletetoken
 ```
 
+### Construction handover summary status
+
+Internal project GET responses and external `GET /api/projects/`,
+`GET /api/projects/?class={id}`, and `GET /api/projects/{id}/` include the
+read-only fields `constructionHandoverStatus` and `constructionHandoverStatusLabel`.
+Use the stable code for reporting logic and the Finnish label for display.
+
+| Handover state                                                                               | Code          | Label        |
+| -------------------------------------------------------------------------------------------- | ------------- | ------------ |
+| No handover                                                                                  | `NOT_STARTED` | ei aloitettu |
+| `DRAFT` or `SUBMITTED_TO_PROGRAMMER`                                                         | `STARTED`     | aloitettu    |
+| `SUBMITTED_TO_CONSTRUCTION`, `PROJECT_MANAGER_NAMED`, or `MOVED_TO_CONSTRUCTION_PREPARATION` | `READY`       | valmis       |
+
+The current active handover takes precedence over earlier handovers moved to
+construction preparation. If no active handover exists, an earlier completed
+handover yields `READY`. Returning a handover to draft can change the summary
+back to `STARTED`. If multiple active handovers exist, the newest by creation
+date and ID is used.
+
+The summary is calculated from the current handover data when the project is
+serialized.
+
 ## Managing project packages
 
 - We use `pip` to manage python packages we need
