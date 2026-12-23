@@ -17,6 +17,24 @@ from infraohjelmointi_api.services.TranslationOverrideService import (
 from infraohjelmointi_api.views.BaseViewSet import BaseViewSet
 
 
+def _active_items(list_type):
+    model = LIST_MODELS[list_type]
+    query = model.objects.all()
+    if hasattr(model, "deleted"):
+        query = query.exclude(deleted=True)
+    if list_type == "priorities":
+        query = query.filter(value__in=("high", "medium", "low"))
+    return query
+
+
+def _lock_active_target(target):
+    if target["kind"] == "tooltip":
+        return
+    query = _active_items(target["listType"]).select_for_update().filter(pk=target["itemId"])
+    if not query.exists():
+        raise ValidationError({"target": "Active item not found in this list."})
+
+
 class TranslationOverrideViewSet(viewsets.ViewSet):
     authentication_classes = BaseViewSet.authentication_classes
 
@@ -42,12 +60,7 @@ class TranslationOverrideViewSet(viewsets.ViewSet):
                 ids_by_list.setdefault(parts[1], set()).add(parts[2])
         active_ids = {}
         for list_type, ids in ids_by_list.items():
-            model = LIST_MODELS[list_type]
-            query = model.objects.filter(pk__in=ids)
-            if hasattr(model, "deleted"):
-                query = query.exclude(deleted=True)
-            if list_type == "priorities":
-                query = query.filter(value__in=("high", "medium", "low"))
+            query = _active_items(list_type).filter(pk__in=ids)
             active_ids[list_type] = {str(pk) for pk in query.values_list("pk", flat=True)}
         result = {}
         for record in records:
@@ -70,15 +83,7 @@ class TranslationOverrideViewSet(viewsets.ViewSet):
             with transaction.atomic():
                 for override in batch_serializer.validated_data["overrides"]:
                     target = override["target"]
-                    if target["kind"] != "tooltip":
-                        model = LIST_MODELS[target["listType"]]
-                        query = model.objects.select_for_update().filter(pk=target["itemId"])
-                        if hasattr(model, "deleted"):
-                            query = query.exclude(deleted=True)
-                        if target["listType"] == "priorities":
-                            query = query.filter(value__in=("high", "medium", "low"))
-                        if not query.exists():
-                            raise ValidationError({"target": "Active item not found in this list."})
+                    _lock_active_target(target)
                     records.append(save_override(
                         override["language"],
                         target,
@@ -98,15 +103,7 @@ class TranslationOverrideViewSet(viewsets.ViewSet):
         data = serializer.validated_data
         target = data["target"]
         with transaction.atomic():
-            if target["kind"] != "tooltip":
-                model = LIST_MODELS[target["listType"]]
-                query = model.objects.select_for_update().filter(pk=target["itemId"])
-                if hasattr(model, "deleted"):
-                    query = query.exclude(deleted=True)
-                if target["listType"] == "priorities":
-                    query = query.filter(value__in=("high", "medium", "low"))
-                if not query.exists():
-                    raise ValidationError({"target": "Active item not found in this list."})
+            _lock_active_target(target)
             record = save_override(
                 data["language"], target, data.get("content"), request.user, data["reset"]
             )

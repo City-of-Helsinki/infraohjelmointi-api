@@ -33,7 +33,7 @@ def validate_new_code(list_type, code):
         raise ValidationError({"code": "Code must be non-blank without surrounding whitespace."})
     if len(code) > model._meta.get_field("value").max_length:
         raise ValidationError({"code": "Code exceeds this list's maximum length."})
-    if list_type == "categories" and "K5" in code and not re.fullmatch(r"K5\.[0-9]+", code):
+    if list_type == "categories" and "K5" in code and not re.fullmatch(r"K5\.\d+", code, re.ASCII):
         raise ValidationError({"code": "K5 codes must use the K5.<number> format."})
     query = model.objects.filter(value=code)
     if hasattr(model, "deleted"):

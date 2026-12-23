@@ -8,9 +8,7 @@ class StrictSerializer(serializers.Serializer):
         if isinstance(data, dict):
             unknown = set(data) - set(self.fields)
             if unknown:
-                raise serializers.ValidationError(
-                    {key: "Unknown field." for key in sorted(unknown)}
-                )
+                raise serializers.ValidationError(dict.fromkeys(sorted(unknown), "Unknown field."))
         return super().to_internal_value(data)
 
 
@@ -35,31 +33,36 @@ class TargetSerializer(StrictSerializer):
         return attrs
 
 
+def _validate_tooltip_segment(segment):
+    if (
+        not isinstance(segment, dict)
+        or set(segment) != {"type", "text"}
+        or segment["type"] not in ("text", "bold")
+        or not isinstance(segment["text"], str)
+        or "<" in segment["text"]
+        or ">" in segment["text"]
+    ):
+        raise serializers.ValidationError("Invalid text segment; HTML is not permitted.")
+    return segment["text"]
+
+
+def _validate_tooltip_paragraph(paragraph):
+    if not isinstance(paragraph, dict) or set(paragraph) != {"type", "children"}:
+        raise serializers.ValidationError("Invalid paragraph.")
+    children = paragraph["children"]
+    if paragraph["type"] != "paragraph" or not isinstance(children, list) or not children:
+        raise serializers.ValidationError("Invalid paragraph.")
+    if len(children) > 100:
+        raise serializers.ValidationError("Too many text segments.")
+    return [_validate_tooltip_segment(segment) for segment in children]
+
+
 def validate_tooltip(value):
     if not isinstance(value, list) or not value or len(value) > 30:
         raise serializers.ValidationError("Expected 1–30 paragraphs.")
-    length = 0
-    has_text = False
-    for paragraph in value:
-        if not isinstance(paragraph, dict) or set(paragraph) != {"type", "children"}:
-            raise serializers.ValidationError("Invalid paragraph.")
-        children = paragraph["children"]
-        if paragraph["type"] != "paragraph" or not isinstance(children, list) or not children:
-            raise serializers.ValidationError("Invalid paragraph.")
-        if len(children) > 100:
-            raise serializers.ValidationError("Too many text segments.")
-        for segment in children:
-            if (
-                not isinstance(segment, dict)
-                or set(segment) != {"type", "text"}
-                or segment["type"] not in ("text", "bold")
-                or not isinstance(segment["text"], str)
-                or "<" in segment["text"]
-                or ">" in segment["text"]
-            ):
-                raise serializers.ValidationError("Invalid text segment; HTML is not permitted.")
-            length += len(segment["text"])
-            has_text = has_text or bool(segment["text"].strip())
+    texts = [text for paragraph in value for text in _validate_tooltip_paragraph(paragraph)]
+    length = sum(len(text) for text in texts)
+    has_text = any(text.strip() for text in texts)
     if not has_text:
         raise serializers.ValidationError("Tooltip must not be blank.")
     if length > 10000:
