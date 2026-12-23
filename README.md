@@ -16,6 +16,7 @@ Technical documentation can be found from [Confluence](https://helsinkisolutiono
 - [Managing project packages](#managing-project-packages)
 - [Tests](#tests)
 - [Caching](#caching)
+- [Translation overrides](#translation-overrides)
 - [External data sources](#external-data-sources)
 - [Production release](#production-release)
 
@@ -314,6 +315,64 @@ The Redis deployment is handled by the pipeline (`devops/redis-deployment.yml`).
 - If Redis is unavailable, the application continues to work (graceful degradation)
 - A circuit breaker disables cache operations after repeated failures to prevent cascading issues
 - Cache is automatically re-enabled when Redis becomes available again
+
+## Translation overrides
+
+Run the database migrations before deploying this API. Deploy the updated admin
+editor alongside it: new lookup codes become immutable even when created through
+the existing lookup endpoints, so the old editor cannot rename those items.
+Existing codes remain editable for compatibility; the new editor must not
+change them. Existing duplicate codes are retained, but new active codes must
+be unique within their list. Category codes containing `K5` must use
+`K5.<number>`; the synthetic `K5` report group is not an item. Priority
+levels are fixed and cannot be created, deleted, reordered, or renamed.
+
+The endpoints use the normal API authentication. Application roles may read;
+only members of the `sg_kymp_sso_io_admin` AD group may write. Supported
+languages: `fi` and `sv` (ISO 639-1 Swedish; clients using another locale key,
+such as the UI's `se`, must map it to `sv`). Each language has independent
+overrides, resets and audit history; there is no cross-language fallback in the
+API. No override responses are cached by the API.
+
+* `GET /translation-overrides/?language=fi` (or `language=sv`) returns only
+  active overrides for that language.
+  Example: `{"listLabels":{"categories":{"<uuid>":"Label"}},"listDescriptions":{"priorities":{"<uuid>":"Description"}},"selectTooltips":{"category":[{"type":"paragraph","children":[{"type":"text","text":"Text"},{"type":"bold","text":"bold"}]}]}}`.
+* `POST /translation-overrides/` saves a target, for example
+  `{"language":"fi","target":{"kind":"label","listType":"categories","itemId":"<uuid>"},"content":"Label"}`.
+  Item kinds are `label` and `description`; descriptions are limited to
+  `categories` and `priorities`. Tooltip targets use
+  `{"kind":"tooltip","name":"category"}` or `priority`. Tooltip content is
+  an array of paragraphs with `text` or `bold` text segments, not HTML.
+  Labels are limited to 500 characters, descriptions to 5000 and tooltip
+  text to 10000. Clients must render all text literally, not as HTML or
+  i18next interpolation/nesting expressions.
+  Multiple targets can be saved atomically in one request:
+  `{"overrides":[{"language":"fi","target":{...},"content":"Label"},{"language":"fi","target":{...},"content":"Description"}]}`
+  The batch form returns a response array and accepts at most 50 overrides;
+  a batch may mix `fi` and `sv` entries.
+* Reset with the same target and `"reset":true`, omitting `content`. Blank
+  content is not a reset. Missing/reset overrides use the bundled translation
+  or, where none exists, the item's raw code.
+* `POST /translation-overrides/items/` atomically creates a list item and its
+  initial label: `{"language":"fi","listType":"categories","code":"K6","label":"Label"}`.
+  The response contains `id`, `value`, `label`, `language` and `listType`.
+  Its initial label is stored for the request's language only.
+  This endpoint excludes priorities and person/programmer lists. The existing
+  lookup-create endpoints remain available without an initial override.
+
+The supported item list types are `categories`, `types`,
+`constructionProcurementMethods`, `staraProcurementReasons`,
+`projectQualityLevels`, `planningPhases`, `constructionPhases`,
+`responsibleZones`, `budgetOverrunReasons`, and `priorities`. Priority
+overrides only target existing `high`, `medium`, or `low` items. IDs must
+refer to active items of the specified type; hidden preserved copies do not
+inherit overrides. On actual ORM deletion the override and code lock are
+removed in the deletion transaction; audit entries remain. An item marked
+hidden is omitted from reads, but its code remains reserved until actual
+deletion. Each save, reset and deletion cleanup appends
+an audit event in the same transaction, recording the old/new content and
+actor (the actor is null for non-request deletions or after user deletion).
+Concurrent saves to a target are serialized; the last committed save wins.
 
 ## Audit logging
 
