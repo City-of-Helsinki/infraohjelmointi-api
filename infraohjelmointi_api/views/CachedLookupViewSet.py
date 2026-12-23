@@ -3,7 +3,7 @@ import functools
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework import status
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.core.exceptions import FieldDoesNotExist
 
 from infraohjelmointi_api.services.CacheService import CacheService
@@ -112,10 +112,38 @@ class CachedLookupViewSet(BaseViewSet):
         return response
 
     def create(self, request, *args, **kwargs):
-        response = super().create(request, *args, **kwargs)
+        from rest_framework.exceptions import ValidationError
+        from infraohjelmointi_api.models import TranslationLookupCode
+        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS
+
+        model = self.get_serializer_class().Meta.model
+        list_type = next((name for name, cls in LIST_MODELS.items() if cls is model), None)
+        try:
+            with transaction.atomic():
+                response = super().create(request, *args, **kwargs)
+        except IntegrityError:
+            if list_type and TranslationLookupCode.objects.filter(
+                list_type=list_type, code=request.data.get("value")
+            ).exists():
+                raise ValidationError({"value": "An item already uses this code."})
+            raise
         if response.status_code == 201:
             self.invalidate_cached_lists()
         return response
+
+    def perform_create(self, serializer):
+        from infraohjelmointi_api.models import TranslationLookupCode
+        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS, validate_new_code
+
+        model = self.get_serializer_class().Meta.model
+        list_type = next((name for name, cls in LIST_MODELS.items() if cls is model), None)
+        if list_type:
+            validate_new_code(list_type, serializer.validated_data["value"])
+        instance = serializer.save()
+        if list_type:
+            TranslationLookupCode.objects.create(
+                list_type=list_type, item_id=instance.pk, code=instance.value
+            )
 
     def _preserve_for_completed_projects(self, instance):
         """Return (old_snapshot, ids_by_field) if project_field is set, else (None, {}).
@@ -158,6 +186,7 @@ class CachedLookupViewSet(BaseViewSet):
                 Project.objects.filter(id__in=project_ids).update(**{field: new_item})
 
     def update(self, request, *args, **kwargs):
+        self._validate_translation_code(request)
         old_snapshot, ids_by_field = self._preserve_for_completed_projects(
             self.get_object()
         )
@@ -168,6 +197,7 @@ class CachedLookupViewSet(BaseViewSet):
         return response
 
     def partial_update(self, request, *args, **kwargs):
+        self._validate_translation_code(request)
         old_snapshot, ids_by_field = self._preserve_for_completed_projects(
             self.get_object()
         )
@@ -217,6 +247,27 @@ class CachedLookupViewSet(BaseViewSet):
         if response.status_code == 204:
             self.invalidate_cached_lists()
         return response
+
+    def _validate_translation_code(self, request):
+        from rest_framework.exceptions import ValidationError
+        from infraohjelmointi_api.models import TranslationLookupCode
+        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS
+
+        instance = self.get_object()
+        list_type = next((name for name, model in LIST_MODELS.items() if isinstance(instance, model)), None)
+        if list_type and "value" in request.data and not isinstance(request.data["value"], str):
+            raise ValidationError({"value": "Code must be a string."})
+        if list_type == "priorities" and "value" in request.data and request.data["value"] != instance.value:
+            raise ValidationError({"value": "Priority codes are fixed."})
+        if list_type and "value" in request.data and request.data["value"] != instance.value:
+            if TranslationLookupCode.objects.filter(list_type=list_type, item_id=instance.pk).exists():
+                raise ValidationError({"value": "This code is immutable; edit its label instead."})
+            if TranslationLookupCode.objects.filter(list_type=list_type, code=request.data["value"]).exists():
+                raise ValidationError({"value": "An item already uses this code."})
+
+    def perform_destroy(self, instance):
+        instance._translation_delete_actor = self.request.user
+        super().perform_destroy(instance)
 
     def _clear_other_reverse_fks(self, instance, skip_fields):
         """NULL out reverse FK references not handled by the project_field
