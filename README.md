@@ -243,6 +243,37 @@ Delete API token:
 python manage.py generatetoken --name ExistingAPITokenName --deletetoken
 ```
 
+### Project programme summary status
+
+Internal project GET responses and the external `GET /api/projects/`,
+`GET /api/projects/?class={id}`, and `GET /api/projects/{id}/` responses include
+two read-only fields:
+
+```json
+{
+  "projectProgrammeStatus": "IN_PROGRESS",
+  "projectProgrammeStatusLabel": "aloitettu"
+}
+```
+
+| Programme state                           | projectProgrammeStatus | projectProgrammeStatusLabel |
+| ----------------------------------------- | ---------------------- | --------------------------- |
+| No programme, or a brief draft            | `NOT_STARTED`          | ei aloitettu                |
+| Complete (extensive) programme in `DRAFT` | `IN_PROGRESS`          | aloitettu                   |
+| Either programme type marked `COMPLETE`   | `READY`                | valmis                      |
+
+Reporting integrations should use the stable status code for logic and the label
+for display. The field describes the current state, not completion history.
+Reopening a ready extensive programme changes it to `IN_PROGRESS`; reopening a
+ready brief programme changes it to `NOT_STARTED`. Switching an empty extensive
+draft back to brief or deleting the programme also changes it to `NOT_STARTED`.
+A legacy null `briefProjectProgramme` value is treated as brief. Completing an
+individual section does not mark the project programme ready.
+
+The summary is calculated from the current programme when the project is
+serialized. No additional project database column is used, and API clients
+cannot set the summary fields.
+
 ## Managing project packages
 
 - We use `pip` to manage python packages we need

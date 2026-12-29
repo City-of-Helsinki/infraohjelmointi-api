@@ -27,7 +27,6 @@ from .models import (
 logger = logging.getLogger("infraohjelmointi_api")
 
 
-
 def on_transaction_commit(func):
     def inner(*args, **kwargs):
         transaction.on_commit(lambda: func(*args, **kwargs))
