@@ -3,12 +3,18 @@ import functools
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.core.exceptions import FieldDoesNotExist
 
 from infraohjelmointi_api.services.CacheService import CacheService
+from infraohjelmointi_api.services.TranslationOverrideService import (
+    LIST_MODELS,
+    validate_new_code,
+)
 from infraohjelmointi_api.models.Project import Project
 from infraohjelmointi_api.models.ProjectPhase import ProjectPhase
+from infraohjelmointi_api.models import TranslationLookupCode
 from .BaseViewSet import BaseViewSet
 
 
@@ -112,10 +118,6 @@ class CachedLookupViewSet(BaseViewSet):
         return response
 
     def create(self, request, *args, **kwargs):
-        from rest_framework.exceptions import ValidationError
-        from infraohjelmointi_api.models import TranslationLookupCode
-        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS
-
         model = self.get_serializer_class().Meta.model
         list_type = next((name for name, cls in LIST_MODELS.items() if cls is model), None)
         try:
@@ -132,9 +134,6 @@ class CachedLookupViewSet(BaseViewSet):
         return response
 
     def perform_create(self, serializer):
-        from infraohjelmointi_api.models import TranslationLookupCode
-        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS, validate_new_code
-
         model = self.get_serializer_class().Meta.model
         list_type = next((name for name, cls in LIST_MODELS.items() if cls is model), None)
         if list_type:
@@ -249,10 +248,6 @@ class CachedLookupViewSet(BaseViewSet):
         return response
 
     def _validate_translation_code(self, request):
-        from rest_framework.exceptions import ValidationError
-        from infraohjelmointi_api.models import TranslationLookupCode
-        from infraohjelmointi_api.services.TranslationOverrideService import LIST_MODELS
-
         instance = self.get_object()
         list_type = next((name for name, model in LIST_MODELS.items() if isinstance(instance, model)), None)
         if list_type and "value" in request.data and not isinstance(request.data["value"], str):
