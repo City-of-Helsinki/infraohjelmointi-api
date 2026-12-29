@@ -571,11 +571,16 @@ class ProjectViewSet(BaseViewSet):
             JSON
                 List of projects with finances starting from the year provided
         """
-        projectQuerySet = self.get_queryset()
+        project_queryset = self.get_queryset().select_related("projectProgramme").prefetch_related(
+            Prefetch(
+                "constructionhandover_set",
+                queryset=ConstructionHandover.objects.only("id", "project_id", "status", "createdDate"),
+            )
+        )
         searchPaginator = PageNumberPagination()
         searchPaginator.page_size = 20
 
-        result = searchPaginator.paginate_queryset(projectQuerySet, request)
+        result = searchPaginator.paginate_queryset(project_queryset, request)
         serializer = ProjectGetSerializer(
             result, many=True, context={"finance_year": year}
         )
