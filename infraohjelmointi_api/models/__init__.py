@@ -59,3 +59,4 @@ from .ProjectProgrammeOtherAttachments import ProjectProgrammeOtherAttachments
 from .ProjectProgrammeLink import ProjectProgrammeLink
 from .ProjectProgrammeAttachment import ProjectProgrammeAttachment
 from .ProjectProgrammeLocationMap import ProjectProgrammeLocationMap
+from .TranslationOverride import TranslationOverride, TranslationOverrideAudit, TranslationLookupCode

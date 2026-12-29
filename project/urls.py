@@ -21,6 +21,7 @@ from django.conf.urls.static import static
 from rest_framework import routers
 from rest_framework import permissions
 from infraohjelmointi_api import views, admin_views
+from infraohjelmointi_api.views.TranslationOverrideViewSet import TranslationOverrideViewSet
 
 from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
@@ -39,6 +40,7 @@ router.register(r"project-sets", views.ProjectSetViewSet, basename="projectSets"
 router.register(r"project-areas", views.ProjectAreaViewSet, basename="personsAreas")
 router.register(r"budgets", views.BudgetItemViewSet, basename="budgetItems")
 router.register(r"tasks", views.TaskViewSet, basename="tasks")
+router.register(r"translation-overrides", TranslationOverrideViewSet, basename="translationOverrides")
 router.register(
     r"project-priority", views.ProjectPriorityViewSet, basename="projectPriorities"
 )
