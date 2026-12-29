@@ -17,6 +17,8 @@ from rest_framework import status
 
 from ..models import (
     Project,
+    ProjectProgramme,
+    ConstructionHandover,
     ProjectArea,
     ProjectSet,
     BudgetItem,
@@ -4844,6 +4846,43 @@ class ProjectTestCase(CacheClearingMixin, TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()["count"], 6)
         self.assertEqual(len(many_projects), len(few_projects))
+
+    def test_yearly_project_list_preloads_status_relations(self):
+        year = date.today().year
+        url = "/projects/{}/?class={}".format(year, self.projectClass.id)
+        project = self._create_listed_project("Yearly project with statuses", year)
+        ProjectProgramme.objects.create(project=project, briefProjectProgramme=False)
+        ConstructionHandover.objects.create(project=project, status="DRAFT")
+
+        with CaptureQueriesContext(connection) as few_projects:
+            first_response = self.client.get(url)
+
+        other_projects = [
+            self._create_listed_project("Yearly project {}".format(index), year)
+            for index in range(3)
+        ]
+        with CaptureQueriesContext(connection) as many_projects:
+            response = self.client.get(url)
+
+        self.assertEqual(first_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], first_response.data["count"] + len(other_projects))
+        for queries in (few_projects, many_projects):
+            for model, expected in ((ProjectProgramme, 0), (ConstructionHandover, 1)):
+                from_table = "FROM {}".format(connection.ops.quote_name(model._meta.db_table)).upper()
+                self.assertEqual(
+                    sum(from_table in query["sql"].upper() for query in queries),
+                    expected,
+                )
+
+        projects = {item["id"]: item for item in response.data["results"]}
+        self.assertEqual(projects[str(project.pk)]["projectProgrammeStatus"], "IN_PROGRESS")
+        self.assertEqual(projects[str(project.pk)]["projectProgrammeStatusLabel"], "aloitettu")
+        self.assertEqual(projects[str(project.pk)]["constructionHandoverStatus"], "STARTED")
+        self.assertEqual(projects[str(project.pk)]["constructionHandoverStatusLabel"], "aloitettu")
+        for other in other_projects:
+            self.assertEqual(projects[str(other.pk)]["projectProgrammeStatus"], "NOT_STARTED")
+            self.assertEqual(projects[str(other.pk)]["constructionHandoverStatus"], "NOT_STARTED")
 
     def test_project_list_matches_per_project_serialization(self):
         year = date.today().year

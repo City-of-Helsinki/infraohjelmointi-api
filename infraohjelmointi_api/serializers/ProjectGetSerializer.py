@@ -121,6 +121,8 @@ class ProjectGetSerializer(DynamicFieldsModelSerializer, ProjectWithFinancesSeri
     budgetOverrunReason = BudgetOverrunReasonSerializer(read_only=True)
     projectProgrammeStatus = serializers.SerializerMethodField()
     projectProgrammeStatusLabel = serializers.SerializerMethodField()
+    constructionHandoverStatus = serializers.SerializerMethodField()
+    constructionHandoverStatusLabel = serializers.SerializerMethodField()
 
     class Meta(BaseMeta):
         model = Project
@@ -142,6 +144,32 @@ class ProjectGetSerializer(DynamicFieldsModelSerializer, ProjectWithFinancesSeri
             "IN_PROGRESS": "aloitettu",
             "READY": "valmis",
         }[self.get_projectProgrammeStatus(project)]
+
+    def get_constructionHandoverStatus(self, project):
+        cached = getattr(self, "_handover_status", None)
+        if cached is None or cached[0] != project.pk:
+            handovers = list(project.constructionhandover_set.all())
+            active = [
+                handover for handover in handovers
+                if handover.status != "MOVED_TO_CONSTRUCTION_PREPARATION"
+            ]
+            if active:
+                latest = max(active, key=lambda handover: (handover.createdDate, handover.pk))
+                status = (
+                    "STARTED" if latest.status in ("DRAFT", "SUBMITTED_TO_PROGRAMMER")
+                    else "READY"
+                )
+            else:
+                status = "READY" if handovers else "NOT_STARTED"
+            self._handover_status = (project.pk, status)
+        return self._handover_status[1]
+
+    def get_constructionHandoverStatusLabel(self, project):
+        return {
+            "NOT_STARTED": "ei aloitettu",
+            "STARTED": "aloitettu",
+            "READY": "valmis",
+        }[self.get_constructionHandoverStatus(project)]
 
     def get_spent_budget(self, project: Project):
         # this data should come from SAP, but since we don't have the connection yet

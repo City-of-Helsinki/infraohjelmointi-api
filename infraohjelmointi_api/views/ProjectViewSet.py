@@ -21,6 +21,7 @@ from infraohjelmointi_api.serializers import (
 from infraohjelmointi_api.serializers.ProjectGetSerializer import ProjectDetailSerializer
 from infraohjelmointi_api.models import (
     AuditLog,
+    ConstructionHandover,
     ClassFinancial,
     LocationFinancial,
     Project,
@@ -147,7 +148,13 @@ COORDINATOR_LIST_RELATIONS = (
     "projectLocation__parent__coordinatorLocation",
     "projectLocation__parent__parent__coordinatorLocation",
 )
-PROJECT_LIST_PREFETCHES = ("favPersons", "hashTags", "otherPersons")
+PROJECT_LIST_PREFETCHES = (
+    "favPersons", "hashTags", "otherPersons",
+    Prefetch(
+        "constructionhandover_set",
+        queryset=ConstructionHandover.objects.only("id", "project_id", "status", "createdDate"),
+    ),
+)
 
 # Map å, ä, ö to the characters right after "z" to get the Finnish alphabet order.
 _FINNISH_LETTER_ORDER = str.maketrans({"å": "{", "ä": "|", "ö": "}"})
@@ -564,11 +571,16 @@ class ProjectViewSet(BaseViewSet):
             JSON
                 List of projects with finances starting from the year provided
         """
-        projectQuerySet = self.get_queryset()
+        project_queryset = self.get_queryset().select_related("projectProgramme").prefetch_related(
+            Prefetch(
+                "constructionhandover_set",
+                queryset=ConstructionHandover.objects.only("id", "project_id", "status", "createdDate"),
+            )
+        )
         searchPaginator = PageNumberPagination()
         searchPaginator.page_size = 20
 
-        result = searchPaginator.paginate_queryset(projectQuerySet, request)
+        result = searchPaginator.paginate_queryset(project_queryset, request)
         serializer = ProjectGetSerializer(
             result, many=True, context={"finance_year": year}
         )
