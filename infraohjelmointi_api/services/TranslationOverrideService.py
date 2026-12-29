@@ -43,9 +43,9 @@ def validate_new_code(list_type, code):
 
 
 def target_key(target):
-    if target["kind"] == "tooltip":
+    if target["targetType"] == "tooltip":
         return "selectTooltips/" + target["name"]
-    section = "listLabels" if target["kind"] == "label" else "listDescriptions"
+    section = "listLabels" if target["targetType"] == "label" else "listDescriptions"
     return f'{section}/{target["listType"]}/{target["itemId"]}'
 
 

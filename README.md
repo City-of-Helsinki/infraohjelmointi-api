@@ -334,14 +334,14 @@ such as the UI's `se`, must map it to `sv`). Each language has independent
 overrides, resets and audit history; there is no cross-language fallback in the
 API. No override responses are cached by the API.
 
-* `GET /translation-overrides/?language=fi` (or `language=sv`) returns only
+- `GET /translation-overrides/?language=fi` (or `language=sv`) returns only
   active overrides for that language.
   Example: `{"listLabels":{"categories":{"<uuid>":"Label"}},"listDescriptions":{"priorities":{"<uuid>":"Description"}},"selectTooltips":{"category":[{"type":"paragraph","children":[{"type":"text","text":"Text"},{"type":"bold","text":"bold"}]}]}}`.
-* `POST /translation-overrides/` saves a target, for example
-  `{"language":"fi","target":{"kind":"label","listType":"categories","itemId":"<uuid>"},"content":"Label"}`.
-  Item kinds are `label` and `description`; descriptions are limited to
+- `POST /translation-overrides/` saves a target, for example
+  `{"language":"fi","target":{"targetType":"label","listType":"categories","itemId":"<uuid>"},"content":"Label"}`.
+  Item types are `label` and `description`; descriptions are limited to
   `categories` and `priorities`. Tooltip targets use
-  `{"kind":"tooltip","name":"category"}` or `priority`. Tooltip content is
+  `{"targetType":"tooltip","name":"category"}` or `priority`. Tooltip content is
   an array of paragraphs with `text` or `bold` text segments, not HTML.
   Labels are limited to 500 characters, descriptions to 5000 and tooltip
   text to 10000. Clients must render all text literally, not as HTML or
@@ -350,10 +350,10 @@ API. No override responses are cached by the API.
   `{"overrides":[{"language":"fi","target":{...},"content":"Label"},{"language":"fi","target":{...},"content":"Description"}]}`
   The batch form returns a response array and accepts at most 50 overrides;
   a batch may mix `fi` and `sv` entries.
-* Reset with the same target and `"reset":true`, omitting `content`. Blank
+- Reset with the same target and `"reset":true`, omitting `content`. Blank
   content is not a reset. Missing/reset overrides use the bundled translation
   or, where none exists, the item's raw code.
-* `POST /translation-overrides/items/` atomically creates a list item and its
+- `POST /translation-overrides/items/` atomically creates a list item and its
   initial label: `{"language":"fi","listType":"categories","code":"K6","label":"Label"}`.
   The response contains `id`, `value`, `label`, `language` and `listType`.
   Its initial label is stored for the request's language only.

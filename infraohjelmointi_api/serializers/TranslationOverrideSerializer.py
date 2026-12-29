@@ -13,22 +13,22 @@ class StrictSerializer(serializers.Serializer):
 
 
 class TargetSerializer(StrictSerializer):
-    kind = serializers.ChoiceField(choices=["label", "description", "tooltip"])
+    targetType = serializers.ChoiceField(choices=["label", "description", "tooltip"])
     listType = serializers.CharField(required=False)
     itemId = serializers.UUIDField(required=False)
     name = serializers.ChoiceField(choices=["category", "priority"], required=False)
 
     def validate(self, attrs):
-        kind = attrs["kind"]
-        if kind == "tooltip":
-            if set(attrs) != {"kind", "name"}:
-                raise serializers.ValidationError("Tooltips require only kind and name.")
+        target_type = attrs["targetType"]
+        if target_type == "tooltip":
+            if set(attrs) != {"targetType", "name"}:
+                raise serializers.ValidationError("Tooltips require only targetType and name.")
         else:
-            if set(attrs) != {"kind", "listType", "itemId"}:
-                raise serializers.ValidationError("Items require kind, listType and itemId.")
+            if set(attrs) != {"targetType", "listType", "itemId"}:
+                raise serializers.ValidationError("Items require targetType, listType and itemId.")
             if attrs["listType"] not in LIST_MODELS:
                 raise serializers.ValidationError({"listType": "Unsupported list type."})
-            if kind == "description" and attrs["listType"] not in ("categories", "priorities"):
+            if target_type == "description" and attrs["listType"] not in ("categories", "priorities"):
                 raise serializers.ValidationError({"listType": "Descriptions are not supported."})
         return attrs
 
@@ -82,11 +82,11 @@ class TranslationOverrideSerializer(StrictSerializer):
                 raise serializers.ValidationError({"content": "Omit content when resetting."})
         elif "content" not in attrs:
             raise serializers.ValidationError({"content": "Content is required unless resetting."})
-        elif attrs["target"]["kind"] == "tooltip":
+        elif attrs["target"]["targetType"] == "tooltip":
             attrs["content"] = validate_tooltip(attrs["content"])
         else:
             content = attrs["content"]
-            limit = 500 if attrs["target"]["kind"] == "label" else 5000
+            limit = 500 if attrs["target"]["targetType"] == "label" else 5000
             if not isinstance(content, str) or not content.strip() or len(content) > limit:
                 raise serializers.ValidationError(
                     {"content": f"Expected non-blank text of at most {limit} characters."}

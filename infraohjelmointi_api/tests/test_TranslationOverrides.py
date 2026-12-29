@@ -27,7 +27,7 @@ class TranslationOverrideTests(TestCase):
         self.category = ProjectCategory.objects.create(value="C1")
         self.priority = ProjectPriority.objects.create(value="high")
         self.target = {
-            "kind": "label", "listType": "categories", "itemId": str(self.category.pk)
+            "targetType": "label", "listType": "categories", "itemId": str(self.category.pk)
         }
 
     def write(self, target=None, **values):
@@ -66,7 +66,7 @@ class TranslationOverrideTests(TestCase):
     def test_batch_saves_label_and_description_atomically(self):
         self.client.force_authenticate(self.admin)
         description_target = {
-            "kind": "description",
+            "targetType": "description",
             "listType": "categories",
             "itemId": str(self.category.pk),
         }
@@ -92,7 +92,7 @@ class TranslationOverrideTests(TestCase):
             {"language": "fi", "target": {**self.target, "listType": "persons"}, "content": "x"},
             {"language": "fi", "target": {**self.target, "listType": "priorities"}, "content": "x"},
             {"language": "fi", "target": {**self.target, "itemId": str(uuid.uuid4())}, "content": "x"},
-            {"language": "fi", "target": {**self.target, "kind": "description", "listType": "types"}, "content": "x"},
+            {"language": "fi", "target": {**self.target, "targetType": "description", "listType": "types"}, "content": "x"},
             {"language": "fi", "target": self.target, "content": ""},
             {"language": "fi", "target": self.target, "reset": True, "content": ""},
             {"language": "fi", "target": {**self.target, "extra": "x"}, "content": "x"},
@@ -127,7 +127,7 @@ class TranslationOverrideTests(TestCase):
 
     def test_tooltip_structure_and_priority_description(self):
         self.client.force_authenticate(self.admin)
-        target = {"kind": "tooltip", "name": "priority"}
+        target = {"targetType": "tooltip", "name": "priority"}
         tooltip = [{"type": "paragraph", "children": [
             {"type": "text", "text": "Text "}, {"type": "bold", "text": "bold"}
         ]}]
@@ -136,7 +136,7 @@ class TranslationOverrideTests(TestCase):
             {"type": "text", "text": "<script>alert(1)</script>"}
         ]}], [{"type": "paragraph", "children": [{"type": "link", "text": "x"}]}]):
             self.assertEqual(self.write(target, content=invalid).status_code, 400)
-        description = {"kind": "description", "listType": "priorities", "itemId": str(self.priority.pk)}
+        description = {"targetType": "description", "listType": "priorities", "itemId": str(self.priority.pk)}
         self.assertEqual(self.write(description, content="Description").status_code, 200)
         result = self.client.get("/translation-overrides/?language=fi").json()
         self.assertEqual(result["selectTooltips"]["priority"], tooltip)

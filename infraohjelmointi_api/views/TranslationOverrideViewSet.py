@@ -28,7 +28,7 @@ def _active_items(list_type):
 
 
 def _lock_active_target(target):
-    if target["kind"] == "tooltip":
+    if target["targetType"] == "tooltip":
         return
     query = _active_items(target["listType"]).select_for_update().filter(pk=target["itemId"])
     if not query.exists():
@@ -126,7 +126,7 @@ class TranslationOverrideViewSet(viewsets.ViewSet):
                 validate_new_code(list_type, code)
                 item = model.objects.create(value=code)
                 TranslationLookupCode.objects.create(list_type=list_type, item_id=item.pk, code=code)
-                target = {"kind": "label", "listType": list_type, "itemId": item.pk}
+                target = {"targetType": "label", "listType": list_type, "itemId": item.pk}
                 record = save_override(data["language"], target, data["label"], request.user)
         except IntegrityError:
             if TranslationLookupCode.objects.filter(list_type=list_type, code=code).exists():
